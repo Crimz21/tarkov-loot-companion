@@ -1,0 +1,1847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tarkov Loot Companion</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<style>
+:root{--bg:#14161a;--panel:#1d2026;--line:#2a2f38;--fg:#e6e2d6;--dim:#8a8f98;--quest:#e8c15a;--hide:#6cc28a;--fir:#e07b5a;--acc:#9ab4d8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.4 "Segoe UI",system-ui,sans-serif}
+header{padding:12px 14px 6px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.brand{font-size:19px;font-weight:700;letter-spacing:.01em}
+.tagline{color:var(--dim);font-size:12.5px;margin-top:1px}
+button.ib{font-size:17px;padding:4px 10px;line-height:1.2}
+.statusrow{padding:2px 14px 4px}
+.pill{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:4px 12px;font-weight:600;font-size:14px;border:1px solid var(--line)}
+.pill .dot{width:9px;height:9px;border-radius:50%;flex:none}
+.pill.green{background:rgba(108,194,138,.12)}.pill.green .dot{background:var(--hide)}
+.pill.amber{background:rgba(232,193,90,.14);cursor:pointer}.pill.amber .dot{background:var(--quest)}
+.pill.red{background:rgba(224,123,90,.14)}.pill.red .dot{background:var(--fir)}
+.pill.blue{background:rgba(154,180,216,.12)}.pill.blue .dot{background:var(--acc)}
+#setup{margin:4px 12px 8px;background:var(--panel);border:1px solid #3d5f88;border-radius:8px;padding:10px 14px}
+#setup h3{margin:0 0 6px;font-size:15px}#setup .st{display:flex;align-items:center;gap:10px;padding:4px 0;font-size:13.5px}
+#setup .st .ck{width:20px;text-align:center;color:var(--dim)}#setup .st.ok .ck{color:var(--hide)}#setup .st.ok .tx{color:var(--dim);text-decoration:line-through}
+#setup .st button{margin-left:auto;font-size:12.5px;padding:3px 10px}
+#sub{color:var(--dim);padding:0 14px 8px;font-size:12.5px}
+button{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
+button:hover{background:#2c3340}
+button.primary{background:#2f4a6b;border-color:#3d5f88}
+nav{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--line)}
+nav button{border:none;border-radius:6px 6px 0 0;background:transparent;color:var(--dim);padding:8px 16px}
+nav button.on{background:var(--panel);color:var(--fg)}
+section{display:none;padding:10px 12px}
+section.on{display:block}
+.item{background:var(--panel);border-radius:8px;padding:8px 12px;margin-bottom:8px}
+.item h3{margin:0 0 4px;font-size:15px;display:flex;justify-content:space-between;gap:8px}
+.item h3 small{color:var(--dim);font-weight:400}
+.need{display:flex;justify-content:space-between;padding:2px 0 2px 12px;font-size:13.5px}
+.need.quest{color:var(--quest)}.need.hideout{color:var(--hide)}
+.fir{color:var(--fir);font-weight:600;margin-left:8px}
+.muted{color:var(--dim)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;margin:6px 2px}
+.legend span:nth-child(1){color:var(--quest)}.legend span:nth-child(2){color:var(--hide)}.legend span:nth-child(3){color:var(--fir)}
+#drop{border:1px dashed var(--line);border-radius:8px;padding:10px;text-align:center;color:var(--dim);font-size:12.5px;margin-top:10px}
+#drop.over{border-color:var(--acc);color:var(--fg)}
+input[type=text],select{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit}
+table{width:100%;border-collapse:collapse}
+td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--dim);font-weight:500;font-size:12.5px}
+tr.done td{color:var(--dim);text-decoration:line-through}
+tr.band td{color:var(--acc);font-weight:600;padding-top:14px;border-bottom:1px solid var(--acc)}
+tr.q{cursor:pointer}tr.q:hover td{background:#1a1d22}
+.row{display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap}
+.row label{min-width:190px}
+.box{background:var(--panel);border-radius:8px;padding:10px 14px;margin:12px 0}
+.box h4{margin:0 0 6px}
+.box ol{margin:4px 0;padding-left:20px}
+kbd{background:#2a2f38;border-radius:4px;padding:1px 6px;font-size:12.5px}
+#cropWrap{position:relative;display:inline-block;max-width:100%;margin-top:8px;cursor:crosshair;user-select:none}
+#cropImg{max-width:100%;display:block;border-radius:6px}
+#cropRect{position:absolute;border:2px solid var(--acc);background:rgba(154,180,216,.15);pointer-events:none}
+.step{width:28px;padding:2px 0}
+#results.compact{column-width:320px;column-gap:8px}
+#results.compact>*{break-inside:avoid;margin-bottom:3px}
+#results.compact>.wide{column-span:all}
+/* left-to-right: rows read across, so the most important items are together on the top row */
+#results.compact.ltr{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:3px 8px;align-items:stretch}
+.tipnote{color:var(--dim);border:1px dashed var(--line);border-radius:6px;padding:3px 9px;font-size:12.5px;margin-top:6px;width:fit-content}
+#results.split{display:block}.twopane{display:grid;grid-template-columns:3fr 2fr;gap:20px;align-items:start}
+.pane{min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:3px 8px;align-content:start}.pane>*{margin-bottom:0}.pane>.wide,.pane>.ph{grid-column:1/-1}
+.ph{color:var(--dim);font-size:12.5px;margin:2px 2px 4px}.pane>.ph{margin:2px 2px 4px!important}
+#results.compact.ltr>*{margin-bottom:0}#results.compact.ltr>.wide{grid-column:1/-1}
+details.ci{background:var(--panel);border-radius:6px;padding:4px 8px}
+details.ci summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:13px;white-space:nowrap}
+details.ci summary::-webkit-details-marker{display:none}
+img.ic,span.ic{width:32px;height:32px;object-fit:contain;flex:none;border-radius:4px;background:#0e1013;display:inline-block}
+.sr img.ic,.sr span.ic{width:28px;height:28px}
+details.ci .tags{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:nowrap}
+details.ci .nm{flex:1 1 130px;min-width:130px;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+details.ci .nm small{color:var(--dim);font-weight:400}
+.chip{border-radius:4px;padding:0 5px;font-size:11.5px;font-weight:600}
+.chip.g{background:rgba(154,180,216,.15);color:var(--acc)}.need.gear{color:var(--acc)}
+/* value pills: rounded outline, own colour family (grey → white → lavender → purple → pink), so they never look like the Q/H/W/FIR tags */
+.chip.v0,.chip.v1,.chip.v2,.chip.v3,.chip.v4{border-radius:999px;border:1px solid;padding:0 7px}
+.chip.v0{color:#9a9ea6;border-color:#4a4e56;background:transparent}
+.chip.v1{color:#e8eaee;border-color:#8d929c;background:rgba(232,234,238,.05)}
+.chip.v2{color:#c9c2f5;border-color:#7d72c9;background:rgba(160,150,240,.08)}
+.chip.v3{color:#d6a6ff;border-color:#a35ee8;background:rgba(170,100,240,.14)}
+.chip.v4{color:#ff9ad5;border-color:#e0459f;background:rgba(240,80,170,.18);box-shadow:0 0 6px rgba(240,80,170,.35)}
+.golink{cursor:pointer}.golink:hover{text-decoration:underline;color:var(--acc)}
+.sub{display:flex;gap:4px;margin:10px 0 4px}.sub button{padding:4px 12px}.sub button.on,.crlv.on{background:#2f4a6b;border-color:#3d5f88}
+.rc{background:var(--panel);border-radius:6px;padding:6px 10px;margin-bottom:4px}.rc .o{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13.5px}
+.rc .ins{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.rc .in{display:flex;align-items:center;gap:4px;background:#14161a;border-radius:4px;padding:1px 6px 1px 2px;font-size:12px}
+.rc .in img.ic{width:18px;height:18px}.rc.locked{opacity:.6}
+.sr{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer;background:var(--panel);margin-bottom:3px}
+.sr:hover{background:#2c3340}.sr .k{font-size:11px;color:var(--dim);margin-left:auto}
+.det{background:var(--panel);border-radius:8px;padding:12px 14px;margin-top:10px}
+.det h2{margin:0 0 4px;font-size:18px}.det h4{margin:14px 0 4px;color:var(--dim);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+.det .hero{display:flex;gap:14px;align-items:flex-start}.det .hero img{width:128px;height:128px;object-fit:contain;background:#0e1013;border-radius:6px;flex:none}
+.det table td{padding:3px 6px;font-size:13px}.det a{color:var(--acc)}.det .lnk{color:var(--acc);cursor:pointer;text-decoration:underline}
+.unreadbar{border:1px dashed var(--line);color:var(--dim);border-radius:6px;padding:6px 10px;margin-bottom:8px;font-size:12.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.unreadbar img{height:48px;border-radius:4px;border:1px solid var(--line);cursor:pointer}.unreadbar img:hover{border-color:var(--fg)}
+.warnbar{background:rgba(232,193,90,.14);border:1px solid rgba(232,193,90,.5);color:var(--fg);border-radius:6px;padding:7px 10px;margin-bottom:8px;font-size:13px}
+.keybar{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;margin:6px 0 8px;font-size:12.5px}
+.fbtn{border-radius:5px;padding:2px 9px;font-size:12.5px;font-weight:600;border:1px solid var(--line);background:var(--panel)}
+.fbtn.q{color:var(--quest)}.fbtn.h{color:var(--hide)}.fbtn.g{color:var(--acc)}.fbtn.f{color:var(--fir)}
+.fbtn.off{opacity:.4;text-decoration:line-through}
+.chip.q{background:rgba(232,193,90,.15);color:var(--quest)}.chip.h{background:rgba(108,194,138,.15);color:var(--hide)}.chip.f{background:rgba(224,123,90,.15);color:var(--fir)}
+details.ci .need{font-size:12.5px;padding-left:4px}
+</style>
+</head>
+<body>
+<header>
+  <div style="flex:1;min-width:220px">
+    <div class="brand">Tarkov Loot Companion</div>
+    <div class="tagline">Screenshot your stash, or loot mid-raid, to see what you need for quests and hideout upgrades and what's worth extracting with.</div>
+  </div>
+  <button id="folderBtn" class="ib" title="Choose screenshot folder">📁</button>
+  <button id="pickBtn" class="ib" title="Scan an image file by hand">🖼</button>
+</header>
+<div class="statusrow"><span id="pill" class="pill blue"><span class="dot"></span><span id="status">Loading game data…</span></span></div>
+<div id="sub"></div>
+<div id="setup" hidden></div>
+<nav>
+  <button data-tab="scan" class="on">Scan</button>
+  <button data-tab="search">Search</button>
+  <button data-tab="quests">Quests</button>
+  <button data-tab="hideout">Hideout</button>
+  <button data-tab="settings">Settings</button>
+</nav>
+
+<section id="scan" class="on">
+  <div id="results"><p class="muted">Take a screenshot in game. Results appear here automatically once a screenshot folder is chosen.</p></div>
+  <div id="drop">You can also drop an image here or press Ctrl+V on this page.</div>
+</section>
+
+<section id="search">
+  <div class="row"><span style="flex:1;position:relative;display:flex"><input type="text" id="sq" placeholder="Search any item, quest or hideout station…" style="flex:1;padding-right:30px" autocomplete="off"><button id="sclear" title="Clear (Esc)" hidden style="position:absolute;right:4px;top:50%;transform:translateY(-50%);border:none;background:transparent;color:var(--dim);font-size:16px;padding:2px 6px;line-height:1">✕</button></span><span class="muted" id="smode"></span></div>
+  <button id="sback" hidden style="margin-bottom:6px">← Back to results</button>
+  <div id="sres"></div>
+  <div id="sdet"></div>
+</section>
+
+<section id="quests">
+  <div class="row"><input type="text" id="qsearch" placeholder="Search quests or traders" style="flex:1">
+    <label style="min-width:0"><input type="checkbox" id="hideDone"> Hide done</label></div>
+  <p class="muted">Click a quest to mark it done. Finished quests stop showing in scan results.</p>
+  <table><thead><tr><th>Quest</th><th>Trader</th><th title="Level at which this quest can become available, counting the quests before it">Unlocks ~lvl</th><th>Done</th></tr></thead><tbody id="qbody"></tbody></table>
+</section>
+
+<section id="hideout">
+  <p class="muted">Set the level you have built for each station. Click a station's name to see what every level needs.</p>
+  <table><thead><tr><th>Station</th><th>Built</th><th>Max</th></tr></thead><tbody id="hbody"></tbody></table>
+</section>
+
+<section id="settings">
+  <div class="box">
+    <h4>Screenshot key</h4>
+    <p class="muted" style="margin:0 0 6px">The page can't listen to your keyboard (that's what keeps it safe), so the key is set in Windows. Pick one:</p>
+    <ol>
+      <li><b>Xbox Game Bar (recommended, key can be changed):</b> default <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>PrtScn</kbd>. Captures only the game, so no cropping is needed. To change the key: press <kbd>Win</kbd>+<kbd>G</kbd> → gear icon → <b>More settings</b> → <b>Inputs</b> (older versions: <b>Shortcuts</b>) → <b>Take screenshot</b>. Screenshots are saved to <b>Videos\Captures</b>, so choose that folder.</li>
+      <li><b>Full screen:</b> <kbd>Win</kbd>+<kbd>PrtScn</kbd> (key can't be changed). Saves to <b>Pictures\Screenshots</b>. Captures all monitors, so set the crop area below.</li>
+    </ol>
+    <div class="row"><label>Your screenshot key <span class="muted">(reminder only)</span></label>
+      <label style="min-width:0"><input type="checkbox" class="hkmod" value="Ctrl"> Ctrl</label><label style="min-width:0"><input type="checkbox" class="hkmod" value="Alt"> Alt</label>
+      <label style="min-width:0"><input type="checkbox" class="hkmod" value="Shift"> Shift</label><label style="min-width:0"><input type="checkbox" class="hkmod" value="Win"> Win</label>
+      <span>+</span><select id="hkkey"></select><b id="hkshow" style="margin-left:6px"></b></div>
+    <p class="muted" style="margin:0"><b style="color:var(--fir)">This does not change your screenshot key.</b> Change it in Game Bar first (steps above), then pick the same keys here so the app can remind you of them. Pick them rather than pressing them: Game Bar grabs its shortcut before any page can see it.</p>
+  </div>
+  <div class="row"><label>Game edition</label><select id="edition"><option value="standard">Standard</option><option value="lb">Left Behind</option><option value="pfe">Prepare for Escape</option><option value="eod">Edge of Darkness</option><option value="unheard">The Unheard Edition</option></select><span class="muted">counts the hideout your edition starts with as already built</span></div>
+  <div class="row"><label>Game mode</label><select id="mode"><option value="regular">PvP: persistent wipe</option><option value="pvp-season">PvP: seasonal</option><option value="pve">PvE</option></select></div>
+  <div class="row"><label>Text reading</label><select id="passes"><option value="smart">Smart: 1 pass, then a second look only at unclear labels (default)</option><option value="1">Fast (1 pass)</option><option value="2">Thorough (2 full passes)</option></select></div>
+  <div class="row"><label>Brightness cut-off</label><select id="thresh"><option value="auto">Auto (default)</option><option>145</option><option>160</option><option>175</option><option>190</option><option>205</option></select><span class="muted">raise if results include junk, lower if names are missed</span></div>
+  <div class="row"><label><input type="checkbox" id="skipBars"> Ignore Tarkov's top menu and Quick Use bar</label><span class="muted">skips the top 5% and bottom 11.5% of the screenshot</span></div>
+  <div class="row"><label>Enlarge before reading</label><select id="scale"><option value="auto">Auto</option><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option></select></div>
+  <div class="row"><label><input type="checkbox" id="showOther"> Also list items that aren't needed, with their value</label></div>
+  <div class="box"><h4>Item value</h4>
+    <div class="row"><label>Your player level</label><input type="number" id="level" min="1" max="79" style="width:80px"><span class="muted" id="fleaInfo"></span></div>
+    <div class="row"><label>Value shown</label><select id="valueBasis"><option value="auto">Best price you can actually get (recommended)</option><option value="trader">Trader sell price only</option><option value="flea">Flea price only</option></select></div>
+    <div class="row"><label><input type="checkbox" id="showBoth"> Show the other price too, in grey</label></div>
+    <p class="muted" style="margin:0">Flea prices are only trusted with 5+ recent listings, and only if your level lets you list that item. If the 24h average is over 3× the lowest listing, the lowest listing is used. Hover a value to see both prices and why one was picked.</p>
+  </div>
+  <div class="row"><label>Sort results by</label><select id="sortBy"><option value="priority">Quest/hideout priority</option><option value="value">Value per slot</option></select></div>
+  <div class="row"><label>Results layout</label><select id="layout"><option value="compact">Collapsed rows, click to expand (default)</option><option value="auto">Auto: expand while they fit the window</option><option value="detailed">Always big cards</option></select></div>
+  <div class="box">
+    <h4>Item pictures <span id="picState" class="chip"></span></h4>
+    <p class="muted" style="margin:0 0 6px">Some items share the same label in game, like M62 ammo (7.62x51 or .300 Blackout, loose or in a pack), the two Tushonka tins, or the colours of a helmet. With the picture pack, the app compares what's in the item's cell with each one's picture to tell them apart, even if the item was rotated.</p>
+    <p class="muted" style="margin:0"><b>It looks after itself:</b> opening the app with either launcher downloads the pack in the background the first time (about 35 MB from tarkov.dev, a few minutes; scans until then show those items as "any of N versions"). After that it checks once a week for new items, and redoes all pictures once a month in case any changed. To redo it right away, double-click <b>Download item pictures.bat</b>.</p>
+  </div>
+  <div class="box" id="effBox">
+    <h4>Efficiency mode <span id="effState" class="chip"></span></h4>
+    <p class="muted" style="margin:0 0 6px">Lets the game use the CPU first. When it's on, Windows runs Edge (and this app) at a lower priority, so whenever Tarkov and Edge both want the processor, Tarkov gets served first and this app uses whatever is left over. Scans may take a little longer while the game is busy, but the game shouldn't feel them.</p>
+    <p class="muted" style="margin:0 0 6px"><b>How to turn it on:</b> open the app with <b>Open Tarkov Loot Companion.bat</b>, which switches it on automatically every time. To run without it, use <b>Open without efficiency mode.bat</b> instead. (A web page isn't allowed to change its own priority, so the launcher does it.)</p>
+    <p class="muted" style="margin:0"><b>Good to know:</b> it only changes Microsoft Edge, never the game, so it's no anticheat concern. It also applies to any other Edge windows you have open, and lasts until Edge fully closes. It's the same as Task Manager → right-click Microsoft Edge → Efficiency mode, minus the eco power limits.</p>
+  </div>
+  <div class="row"><label>Wiki / tarkov.dev links</label><select id="webLinks"><option value="here">New window for each link, on this monitor, sized like this app (default)</option><option value="tab">New tab in my normal Edge window</option></select></div>
+  <div class="row"><label>Wide screens</label><select id="wide"><option value="auto">Auto: two panels when the window is wide (default)</option><option value="off">Always one list</option><option value="split">Always two panels</option></select></div>
+  <div class="row"><label>Text size</label><select id="zoom"><option value="90">90%</option><option value="100">100% (default)</option><option value="110">110%</option><option value="125">125%</option><option value="150">150%</option></select></div>
+  <div class="box">
+    <h4>Crop area</h4>
+    <p class="muted" style="margin:0">Only needed for full-screen screenshots. Drag a box over your game screen on the last screenshot. <button id="cropReset">Use whole image</button></p>
+    <div id="cropInfo" class="muted"></div>
+    <div id="cropWrap" hidden><img id="cropImg" alt="Last screenshot"><div id="cropRect" hidden></div></div>
+  </div>
+  <div class="row"><label>Clean up used screenshots</label><select id="keep"><option value="0">Off (never delete)</option><option value="now">Delete right after scanning</option><option value="5">Keep newest 5</option><option value="10">Keep newest 10</option><option value="25">Keep newest 25</option></select></div>
+  <p class="muted" style="margin:-4px 0 10px">Only deletes screenshots this app read from your screenshot folder itself, and only if the file hasn't changed since. Nothing else in the folder is ever touched. Deleted screenshots skip the Recycle Bin.</p>
+  <p class="muted" style="margin-top:18px">Tarkov Loot Companion v<span id="appVer"></span> · game data from <a href="https://tarkov.dev" target="_blank" style="color:var(--acc)">tarkov.dev</a> · not affiliated with Battlestate Games</p>
+  <div class="row"><button id="refresh">Refresh game data now</button><button id="forget">Forget screenshot folder</button><button id="showSetup">Show setup checklist again</button></div>
+</section>
+
+<script>
+"use strict";
+const JSON_API = "https://json.tarkov.dev";
+const APP_VERSION = "1.17.0";
+const DATA_VERSION = 14;
+const LANG = "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int";
+const CACHE_MS = 6 * 3600e3;
+const $ = s => document.querySelector(s);
+// ---------- storage ----------
+const ls = (k, d) => { try { return JSON.parse(localStorage.getItem("ts_" + k)) ?? d } catch { return d } };
+const lsSet = (k, v) => localStorage.setItem("ts_" + k, JSON.stringify(v));
+const cfg = Object.assign({mode:"regular", passes:"smart", thresh:"auto", scale:"auto", keep:"0", hotkey:"Win+Alt+PrtScn", showOther:true, sortBy:"priority", skipBars:true, layout2:"compact", edition:"standard", level:"1", valueBasis:"auto", showBoth:true, layout:"auto", wide:"auto", zoom:"100", webLinks:"here", crop:null}, ls("cfg", {}));
+const prog = ls("progress", {done:[], built:{}});
+const done = new Set(prog.done);
+const saveCfg = () => lsSet("cfg", cfg);
+const saveProg = () => lsSet("progress", {done:[...done], built:prog.built});
+
+function idb(op, key, val) {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("tarkovScanner", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onerror = () => rej(r.error);
+    r.onsuccess = () => {
+      const tx = r.result.transaction("kv", op === "get" ? "readonly" : "readwrite").objectStore("kv");
+      const q = op === "get" ? tx.get(key) : op === "del" ? tx.delete(key) : tx.put(val, key);
+      q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+    };
+  });
+}
+
+// ---------- game data ----------
+let idx = null, loadError = "";
+const norm = s => plain(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+// Letters only, accents removed ("Pâté" → "Pate"), and Cyrillic letters that look Latin made Latin ("С-1" → "C1"),
+// since the text reader only knows plain English letters.
+const CYR = {"А":"A","В":"B","Е":"E","К":"K","М":"M","Н":"H","О":"O","Р":"P","С":"C","Т":"T","Х":"X","а":"a","е":"e","о":"o","р":"p","с":"c","х":"x","у":"y"};
+const plain = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[АВЕКМНОРСТХаеорсху]/g, c => CYR[c]);
+const csKey = s => plain(s).replace(/[^A-Za-z0-9]/g, "");
+const isCaps = s => /[A-Z]/.test(s) && !/[a-z]/.test(s);
+
+async function loadData(force) {
+  setStatus("Loading game data…");
+  const key = `json_v${DATA_VERSION}_${cfg.mode}`;   // bump DATA_VERSION whenever fetchGameData changes what it keeps
+  let cached = await idb("get", key).catch(() => null), msg;
+  if (cached && !force && Date.now() - cached.ts < CACHE_MS) msg = "Game data loaded from cache";
+  else {
+    try {
+      cached = {ts:Date.now(), data:await fetchGameData(cfg.mode)};
+      await idb("put", key, cached);
+      msg = "Game data updated from tarkov.dev";
+    } catch (e) {
+      if (!cached) { loadError = e.message; setStatus("Couldn't load game data"); setSub(`${e.message} · retrying in 30s (or Settings → Refresh game data now)`); setTimeout(() => !idx && loadData(true), 30000); return; }
+      msg = "Offline, using saved game data";
+    }
+  }
+  idx = buildIndex(cached.data);
+  setSub(`${msg} · ${idx.items.size} items, ${idx.tasks.size} quests`);
+  readyStatus(); fillQuests(); fillHideout(); fleaInfo(); applyState(history.state);
+}
+
+// Downloads from tarkov.dev's JSON API (the old GraphQL API was retired) and keeps only what the scanner needs.
+async function fetchGameData(mode) {
+  const get = async p => { const r = await fetch(`${JSON_API}/${mode}/${p}`); if (!r.ok) throw new Error(`tarkov.dev ${p}: ${r.status}`); const j = await r.json(); return j.data ?? j; };
+  const [itemsEn, tasks, tasksEn, hideout, hideoutEn, tradersEn, full, mapsEn, craftsRaw] = await Promise.all(
+    ["items_en", "tasks", "tasks_en", "hideout", "hideout_en", "traders_en", "items", "maps_en", "crafts"].map(get));
+  // From the big item file keep only: flea price, best trader price, and size in slots.
+  const price = {};
+  for (const it of Object.values(full.items || {})) {
+    const best = (it.sellToTrader || []).reduce((b, x) => (x.priceRUB || 0) > (b?.priceRUB || 0) ? x : b, null);
+    price[it.id] = {bg:it.backgroundColor || "default", flea:it.avg24hPrice || 0, low:it.lastLowPrice || 0, offers:it.lastOfferCount || 0, fleaLvl:it.minLevelForFlea || 0,
+      trader:best?.priceRUB || 0, traderName:best ? (tradersEn[best.trader + " Nickname"] ?? best.trader) : "",
+      slots:Math.max(1, (it.width || 1) * (it.height || 1)), icon:it.iconLink || "",
+      // details for the Search tab
+      w:it.width || 1, h:it.height || 1, kg:it.weight, img:it.image512pxLink || it.baseImageLink || "", wiki:it.wikiLink || "", page:it.link || "",
+      low24:it.low24hPrice || 0, high24:it.high24hPrice || 0, chg:it.changeLast48hPercent, scan:it.lastScan || "", types:it.types || [],
+      traders:(it.sellToTrader || []).map(x => ({n:tradersEn[x.trader + " Nickname"] ?? x.trader, p:x.priceRUB || 0})).sort((a, b) => b.p - a.p),
+      stats:Object.fromEntries(Object.entries(it.properties || {}).filter(([k, v]) => k !== "propertiesType" && v !== null && ["number", "string", "boolean"].includes(typeof v) && !/^[0-9a-f]{24}$/.test(String(v))).slice(0, 18))};
+  }
+  const fm = full.fleaMarket || {};
+  const items = [];
+  for (const k of Object.keys(itemsEn)) {
+    if (!k.endsWith(" Name")) continue;
+    const id = k.slice(0, -5), shortName = itemsEn[id + " ShortName"];
+    if (shortName) items.push({id, name:itemsEn[k], shortName, desc:itemsEn[id + " Description"] || "", ...(price[id] || {})});
+  }
+  const tr = (key, dict) => dict[key] ?? key;
+  const taskList = Object.values(tasks.tasks || tasks).map(t => ({
+    id:t.id, name:tr(t.name, tasksEn), minPlayerLevel:t.minPlayerLevel, kappaRequired:!!t.kappaRequired,
+    req:(t.taskRequirements || []).map(r => r.task).filter(Boolean),
+    // "reputation repair" quests: only unlock when a trader's reputation is negative (Fence's Compensation for Damage series)
+    repair:(t.traderRequirements || []).some(r => r.requirementType === "reputation" && /</.test(r.compareMethod || "")),
+    // details for the Search tab
+    exp:t.experience || 0, lk:!!t.lightkeeperRequired, map:t.map ? (mapsEn[t.map + " Name"] ?? "") : "", wiki:t.wikiLink || "", img:t.taskImageLink || "",
+    faction:t.factionName || "Any",
+    steps:(t.objectives || []).map(o => ({text:String((o.description && tr(o.description, tasksEn)) || o.type), count:o.count || 0, optional:!!o.optional})),
+    rewards:{items:((t.finishRewards || {}).items || []).map(x => ({id:x.item, count:x.count})),
+             standing:((t.finishRewards || {}).traderStanding || []).map(x => ({n:tr(x.trader + " Nickname", tradersEn), v:x.standing}))},
+    // unlocked by a hidden story counter that the data never says how to raise
+    story:Math.max(0, ...(t.otherRequirements || []).filter(r => r.type === "globalVariable").map(r => +r.value || 1)),
+    trader:{name:tr(t.trader + " Nickname", tradersEn)},
+    objectives:(t.objectives || []).flatMap(o => {
+      const out = [], idOf = x => typeof x === "string" ? x : x.id;
+      if (["giveItem", "plantItem"].includes(o.type) && (o.items || []).length <= 5)
+        out.push({type:o.type, count:o.count, foundInRaid:!!o.foundInRaid, items:o.items.map(id => ({id:idOf(id)}))});
+      // gear the quest makes you wear or use during the objective (not handed over)
+      // what the objective asks you to do while wearing/using it, e.g. "Eliminate PMC operatives ... on Customs" x8
+      const goal = {text:String((o.description && tr(o.description, tasksEn)) || "").replace(/\s*while wearing the specified (gear|equipment)/i, ""), count:o.count || 0};
+      if ((o.wearing || []).length) out.push({type:"wear", outfits:o.wearing.map(g => g.map(idOf)), ...goal});
+      if ((o.usingWeapon || []).length && o.usingWeapon.length <= 6) out.push({type:"use", outfits:o.usingWeapon.map(x => [idOf(x)]), ...goal});
+      if ((o.usingWeaponMods || []).length && o.usingWeaponMods.length <= 6) out.push({type:"use", outfits:o.usingWeaponMods.map(g => g.map(idOf)), ...goal});
+      return out;
+    })}));
+  const stations = Object.values(hideout).map(s => ({id:s.id, name:tr(s.name, hideoutEn), img:s.imageLink || "",
+    levels:s.levels.map(l => ({level:l.level, itemRequirements:l.itemRequirements.map(r => ({count:r.count, item:{id:r.item},
+      attributes:r.attributes?.foundInRaid ? [{type:"foundInRaid", name:"foundInRaid", value:"true"}] : []})),
+      // details for the Search tab
+      time:l.constructionTime || 0, desc:l.description ? tr(l.description, hideoutEn) : "",
+      needStations:(l.stationLevelRequirements || []).map(r => ({id:r.station, level:r.level})),
+      needTraders:(l.traderRequirements || []).map(r => ({n:tradersEn[r.trader + " Nickname"] ?? r.trader, type:r.requirementType, v:r.value})),
+      needSkills:(l.skillRequirements || []).map(r => ({n:hideoutEn[r.skill] ?? r.skill, v:r.level})),
+      bonuses:(l.bonuses || []).map(b => ({n:tr(b.name, hideoutEn), v:b.value, skill:b.skill ? (hideoutEn[b.skill] ?? b.skill) : ""}))}))}));
+  if (!items.length || !taskList.length) throw new Error("tarkov.dev returned no data");
+  // hideout crafts: station + level, time, ingredients (tools are kept), output, optional quest unlock
+  const crafts = (Array.isArray(craftsRaw) ? craftsRaw : Object.values(craftsRaw?.crafts || craftsRaw || {})).map(c => ({
+    st:c.station, lv:c.level || 1, time:c.duration || 0, quest:c.taskUnlock || "", eds:c.gameEditions || [],
+    out:{id:c.productItem?.item, count:c.productItem?.count || 1},
+    ins:(c.requiredItems || []).map(x => ({id:x.item, count:x.count || 1, tool:!!x.attributes?.tool}))})).filter(c => c.out.id);
+  return {crafts, items, tasks:taskList, hideoutStations:stations, flea:{enabled:fm.enabled !== false, minLevel:fm.minPlayerLevel ?? 15}};
+}
+
+function isFir(attrs) {
+  for (const a of attrs || []) {
+    const k = ((a.type || "") + (a.name || "")).toLowerCase().replace(/_/g, "");
+    if (k.includes("foundinraid")) return ["true", "1", "yes"].includes(String(a.value).toLowerCase());
+  }
+  return false;
+}
+
+function buildIndex(d) {
+  const items = new Map(d.items.map(i => [i.id, i]));
+  const byShort = new Map(), byCase = new Map(), push = (m, k, id) => { if (!m.has(k)) m.set(k, []); m.get(k).push(id); };
+  const byExact = new Map();   // label exactly as written, punctuation and capitals included ("SP-8" machete vs "SP8" ammo)
+  for (const i of d.items) { const k = norm(i.shortName); if (!k.length) continue;
+    push(byCase, csKey(i.shortName), i.id); push(byExact, i.shortName.trim(), i.id);
+    if (k.length >= 2) push(byShort, k, i.id); }   // 1-letter labels ("P", "T") are only matched in a label's exact place
+  const needs = new Map(), add = (id, n) => { if (!needs.has(id)) needs.set(id, []); needs.get(id).push(n); };
+  for (const t of d.tasks) {
+    if (t.repair) continue;   // reputation-repair quests aren't something players normally do, so their items aren't flagged
+    const seen = new Map();
+    for (const o of t.objectives) {
+      if (o && (o.type === "wear" || o.type === "use")) {
+        const done1 = new Set();
+        for (const outfit of o.outfits) for (const id of outfit) {
+          if (done1.has(id)) continue; done1.add(id);
+          // what has to be worn alongside it: the other slots of the outfits that include this item
+          const others = new Set(o.outfits.filter(g => g.includes(id)).flatMap(g => g.filter(x => x !== id)).map(x => d.items.find?.(i => i.id === x)?.shortName || x));
+          add(id, {kind:"gear", key:t.id, for:t.name, who:t.trader.name, count:0, fir:false, kappa:!!t.kappaRequired, level:t.minPlayerLevel || 0,
+                   verb:o.type === "wear" ? "Wear" : "Use", with:[...others].slice(0, 4), goal:o.text || "", goalN:o.count || 0});
+        }
+        continue;
+      }
+      if (!o || !["giveItem", "plantItem"].includes(o.type)) continue;
+      for (const it of o.items || []) {
+        const n = seen.get(it.id);
+        if (n) { n.count = Math.max(n.count, o.count); n.fir ||= o.foundInRaid; continue; }
+        const nn = {kind:"quest", key:t.id, for:t.name, who:t.trader.name, count:o.count, fir:o.foundInRaid, kappa:!!t.kappaRequired, level:t.minPlayerLevel || 0};
+        seen.set(it.id, nn); add(it.id, nn);
+      }
+    }
+  }
+  for (const s of d.hideoutStations) for (const lv of s.levels) for (const r of lv.itemRequirements)
+    add(r.item.id, {kind:"hideout", key:s.id, level:lv.level, for:`${s.name} ${lv.level}`, who:"Hideout", count:r.count, fir:isFir(r.attributes), kappa:false});
+  const craftsBy = new Map();
+  for (const c of d.crafts || []) { if (!craftsBy.has(c.st)) craftsBy.set(c.st, []); craftsBy.get(c.st).push(c); }
+  // Full item names (tooltips show these; labels on items only show short names). Long ones only, to avoid clashes.
+  const byFull = new Map();
+  for (const i of d.items) { const n = norm(i.name); if (n.length >= 10) { if (!byFull.has(n)) byFull.set(n, []); byFull.get(n).push(i.id); } }
+  const fullNames = [...byFull.keys()];
+  // Labels whose first word isn't a label by itself ("Salvo 12"): if that first word is read but the rest is garbled
+  // ("Salvo TT"), and every label starting with that word is the same label, the label is still recognised.
+  const prefix = new Map();
+  for (const lab of byExact.keys()) { const ws = lab.split(/\s+/); if (ws.length < 2 || ws[0].length < 4 || byExact.has(ws[0])) continue;
+    if (!prefix.has(ws[0])) prefix.set(ws[0], new Set()); prefix.get(ws[0]).add(lab); }
+  return {prefix, byFull, fullNames, byExact, craftsBy, flea:d.flea || {enabled:true, minLevel:15}, items, byShort, byCase, keys:[...byShort.keys()], sorted:[...byShort.keys()].sort(), capsKeys:new Set([...byCase.keys()].filter(isCaps).map(k => k.toLowerCase())), needs,
+          tasks:new Map(d.tasks.map(t => [t.id, t])), stations:new Map(d.hideoutStations.map(s => [s.id, s]))};
+}
+
+// Hideout levels each edition starts with (Stash size; Unheard also starts with the Cultist Circle built).
+const EDITION_START = {standard:{Stash:1}, lb:{Stash:2}, pfe:{Stash:3}, eod:{Stash:4}, unheard:{Stash:4, "Cultist Circle":1}};
+function editionFloor(stationId) {
+  const st = idx && idx.stations.get(stationId); if (!st) return 0;
+  const max = Math.max(0, ...st.levels.map(l => l.level));
+  return Math.min(max, (EDITION_START[cfg.edition] || {})[st.name] || 0);
+}
+const builtLevel = id => Math.max(prog.built[id] || 0, editionFloor(id));
+const openNeeds = id => (idx.needs.get(id) || []).filter(n =>
+  n.kind === "hideout" ? builtLevel(n.key) < n.level : !done.has(n.key));
+
+// ---------- matching ----------
+function lev(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({length:b.length + 1}, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]; let best = i;
+    for (let j = 1; j <= b.length; j++) { cur[j] = Math.min(prev[j] + 1, cur[j-1] + 1, prev[j-1] + (a[i-1] === b[j-1] || (a[i-1] === "8" && b[j-1] === "0") ? 0 : 1)); best = Math.min(best, cur[j]); }
+    if (best > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+// Turns one OCR word (or 2-3 joined words) into the items whose in-game label it matches.
+// Labels are matched with exact capitals first, because the game's menus (HOLSTER, BACK, GEAR...) are in capitals
+// and many item labels differ only in capitals (CAT tourniquet vs Cat figurine).
+// Tarkov's own menu and slot titles: never item labels, but some are close to one ("SEARCH" vs "SCAR CH").
+const UI_WORDS = new Set(("SEARCH SORT TABLE SORTTABLE POCKETS BACKPACK POUCH SPECIAL SLOTS SPECIALSLOTS EARPIECE HEADWEAR FACE COVER FACECOVER TACTICAL RIG TACTICALRIG " +
+  "ARMBAND BODY ARMOR BODYARMOR EYEWEAR DOGTAG SLING ONSLING HOLSTER SHEATH BACK ONBACK QUICK USE QUICKUSE GEAR OVERALL HEALTH CUSTOMIZATION SKILLS MAP TASKS " +
+  "ACHIEVEMENTS PRESTIGE MAIN MENU MAINMENU HIDEOUT CHARACTER TRADERS FLEA MARKET FLEAMARKET BUILDS HANDBOOK MESSENGER SURVEY EXPANSIONS PRESET NEWPRESET STASH SPEC").split(" "));
+function lookup(raw, spaced, strict) {
+  if (isCaps(csKey(raw)) && UI_WORDS.has(csKey(raw))) return null;
+  if (spaced && idx.byExact.has(spaced)) return {key:spaced, ids:idx.byExact.get(spaced)};
+  const r = lookupExact(raw, strict); if (r) return r;
+  // The game draws zero with a slash through it, which the reader often takes for an 8 ("2826" for 2026):
+  // try reading the 8s as 0s before guessing.
+  if (raw.includes("8")) {
+    const at = [...raw].flatMap((c, i) => c === "8" ? [i] : []).slice(0, 3);
+    for (let m = 1; m < 1 << at.length; m++) {
+      let v = [...raw]; at.forEach((i, j) => { if (m >> j & 1) v[i] = "0"; }); v = v.join("");
+      const zs = [...(spaced || "")].flatMap((c, i) => c === "8" ? [i] : []).slice(0, 3);   // same 8s in the spaced form
+      const sp = spaced ? [...spaced].map((c, i) => { const j = zs.indexOf(i); return j >= 0 && (m >> j & 1) ? "0" : c; }).join("") : null;
+      const r2 = (sp && idx.byExact.has(sp) && {key:sp, ids:idx.byExact.get(sp)}) || lookupExact(v, strict);
+      if (r2) return r2;
+    }
+  }
+  if (strict) return null;
+  return lookupFuzzy(raw);
+}
+// labels starting with k (sorted list + binary search), at most `cap`
+function labelsStarting(k, cap) {
+  const a = idx.sorted; let lo = 0, hi = a.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < k) lo = m + 1; else hi = m; }
+  const out = []; for (let i = lo; i < a.length && a[i].startsWith(k) && out.length <= cap; i++) if (a[i].length > k.length) out.push(a[i]);
+  return out;
+}
+// of items whose labels differ only in capitals, those written like the read (all capitals or not), if any
+function sameCase(ids, caps) {
+  const same = ids.filter(id => isCaps(csKey(idx.items.get(id).shortName)) === caps);
+  return same.length ? same : ids;
+}
+function lookupExact(raw, strict) {
+  const cs = csKey(raw), k = cs.toLowerCase();
+  if (k.length < 2) return null;
+  if (idx.byCase.has(cs)) return {key:cs, ids:idx.byCase.get(cs)};
+  if (strict) return null;
+  const caps = isCaps(cs);
+  // any capitals: but if the labels differ only in capitals, keep those written like the read ("Strike" cigarettes,
+  // not the "STRIKE" helmets)
+  if (!caps && k.length >= 5 && idx.byShort.has(k)) return {key:k, ids:sameCase(idx.byShort.get(k), caps)};
+  // 4 letters: only when every label with those letters is written the same way ("salt" → Salt; but CAT ≠ Cat)
+  if (!caps && k.length === 4 && idx.byShort.has(k) && new Set(idx.byShort.get(k).map(id => idx.items.get(id).shortName)).size === 1) return {key:k, ids:idx.byShort.get(k)};
+  // Item codes with digits are often misread one look-alike character off ("ME2" for M62, "MPS" for MP5).
+  // Swap look-alikes back; use it only if that gives exactly one label, and that label has a digit in it.
+  if (cs.length >= 3 && cs.length <= 8) {
+    const alt = {E:"6", S:"5", O:"0", D:"0", I:"1J", J:"I", l:"1", B:"8", Z:"2", G:"6", "6":"G", "5":"S", "0":"O", "8":"B", "2":"Z", "1":"I"}, hits = new Set();
+    for (let i = 0; i < cs.length; i++) for (const a of alt[cs[i]] || "") { const t = cs.slice(0, i) + a + cs.slice(i + 1);
+      if ((/\d/.test(t) || cs.length <= 4) && idx.byCase.has(t)) hits.add(t); }
+    if (hits.size === 1) { const t = [...hits][0]; return {key:t, ids:idx.byCase.get(t)}; }
+  }
+  // Labels too wide for their cell are cut off in game ("EKP-8-02" for "EKP-8-02 DT"): a read of 5+ characters that is
+  // the start of exactly one label (and no label itself) is that label.
+  if (k.length >= 5) {
+    const all = labelsStarting(k, 30);
+    if (all.length === 1) return {key:all[0], ids:sameCase(idx.byShort.get(all[0]), isCaps(cs))};
+    // several labels start the same way ("Twitch Icebreaker 20…"): it is one of them; pictures may tell which
+    if (k.length >= 8 && all.length > 1 && all.length <= 30 && k.length >= 0.6 * Math.min(...all.map(c => c.length)))
+      return {key:k, ids:[...new Set(all.flatMap(c => idx.byShort.get(c)))]};
+  }
+  return null;
+}
+function lookupFuzzy(raw) {
+  const cs = csKey(raw), k = cs.toLowerCase(), caps = isCaps(cs);
+  const hasDigit = /\d/.test(k);
+  if (k.length < 5 && !(hasDigit && k.length === 4)) return null;   // short words: exact only (codes like M9A3 may be off by one)
+  const max = k.length >= 8 ? 2 : 1;
+  let best = null, bd = max + 1;
+  for (const c of idx.keys) {
+    if (c.length < 4 || (caps && !idx.capsKeys.has(c))) continue;     // ALL-CAPS text only fuzzy-matches ALL-CAPS labels
+    if (c[0] !== k[0]) continue;                                      // near-misses must start with the same letter ("scope" is not "OScope")
+    // closest first; on a tie, the label closest in length ("BL Bastion": BAC Bastion, not Bastion)
+    const d = lev(k, c, max) + Math.abs(c.length - k.length) * 0.01; if (d < bd) { bd = d; best = c; if (d < 0.001) break; }
+  }
+  if (best) return {key:best, ids:sameCase(idx.byShort.get(best), caps)};
+  // a cut-off label read with a slip or two ("Twitel Icebreaker 20" for "Twitch Icebreaker 2026"): compare with the
+  // starts of longer labels; if several fit equally well, it is one of them
+  if (k.length < 8) return null;
+  let pd = max + 1, pre = [];
+  for (const c of idx.keys) {
+    if (c.length <= k.length || c[0] !== k[0] || (caps && !idx.capsKeys.has(c))) continue;
+    const d = lev(k, c.slice(0, k.length), max);
+    if (d < pd) { pd = d; pre = [c]; } else if (d === pd && d <= max) pre.push(c);
+  }
+  if (!pre.length || pre.length > 30) return null;
+  return {key:pre.length === 1 ? pre[0] : k, ids:sameCase([...new Set(pre.flatMap(c => idx.byShort.get(c)))], caps)};
+}
+// Finds item labels in one pass of OCR text. Tries 3-, 2- and 1-word groups so labels with spaces still match.
+// A line that is (almost exactly) some item's full name is the hover tooltip, so it's ignored.
+// Returns the item ids the tooltip names (the item under the mouse), or null.
+function isTooltip(line) {
+  const nl = norm(line);
+  for (const n of idx.fullNames) if (nl.length - n.length <= 4 && nl.length >= n.length && nl.includes(n)) return idx.byFull.get(n);
+  return null;
+}
+// Matches the words of one line. Tries 4-, 3-, 2- and 1-word groups so labels with spaces ("RIS III 9.5 lower") still match.
+// Adds hits to `found`; returns how many letters of label were matched (score) and how many words were left unexplained.
+function matchWords(w, strict, found, hits) {
+  let left = 0, score = 0;
+  for (let i = 0; i < w.length;) {
+    let hit = null, used = 1;
+    for (let n = Math.min(4, w.length - i); n >= 1 && !hit; n--) {
+      const raw = w.slice(i, i + n).join("");
+      if (csKey(raw).length <= 3 && w.length > 1) continue;      // 2-3 letter labels must stand alone on their line
+      hit = lookup(raw, w.slice(i, i + n).join(" "), strict); if (hit) used = n;
+    }
+    if (!hit && !strict && i + 1 < w.length) {                    // "Salvo TT" → Salvo 12
+      const fam = idx.prefix.get(w[i]);
+      if (fam && fam.size === 1 && csKey(w[i + 1]).length <= 3) { const lab = [...fam][0]; hit = {key:lab, ids:idx.byExact.get(lab)}; used = 2; }
+    }
+    // a label that is also the start of longer labels ("Twitch" / "Twitch 2025"), followed by words that aren't a label:
+    // likely one of the longer ones, misread at the end, so it is any of them
+    if (hit && !strict && i + used < w.length && !lookup(w[i + used], w[i + used], false)) {
+      const k0 = csKey(hit.key).toLowerCase(), longer = labelsStarting(k0, 30);
+      if (longer.length && longer.length <= 30) hit = {key:hit.key, ids:[...new Set(hit.ids.concat(longer.flatMap(c => idx.byShort.get(c))))]};
+    }
+    if (hit) {
+      const k = hit.ids.join(","), g = found.get(k) || {ids:hit.ids, n:0, short:csKey(w.slice(i, i + used).join("")).length <= 2};
+      g.n++; found.set(k, g); score += csKey(hit.key).length; if (hits) hits.push({k, g, i, used, len:csKey(hit.key).length});
+    } else if (/[A-Za-z]{2,}/.test(w[i]) && !UI_WORDS.has(csKey(w[i]))) left++;
+    i += used;
+  }
+  return {left, score};
+}
+function matchText(text) {
+  const found = new Map(); let hovered = null;
+  for (const line of text.split(/\n+/)) {
+    const w = line.split(/\s+/).filter(Boolean);
+    // Long lines may be sentences (tooltips, descriptions) or a whole row of labels read together,
+    // so they're kept, but only exact label matches count there: no near-miss guessing.
+    const tip = w.length >= 3 && isTooltip(line);
+    if (tip) { hovered = tip; continue; }   // a hover tooltip: names the item under the mouse, not a label
+    matchWords(w, w.length >= 6, found);
+  }
+  // The item under the mouse may have its label hidden by the tooltip: make sure it's counted at least once.
+  if (hovered && ![...found.values()].some(g => g.ids.some(id => hovered.includes(id)))) found.set(hovered.join(","), {ids:hovered, n:1});
+  found.hovered = hovered;
+  return found;
+}
+
+// ---------- OCR ----------
+let worker = null;
+async function getWorker() {
+  if (!worker) {
+    worker = await Tesseract.createWorker("eng", 1, {langPath:LANG, gzip:true});
+    await worker.setParameters({tessedit_pageseg_mode:"11"});
+  }
+  return worker;
+}
+
+let busy = false, lastBitmap = null, timing = "";
+let lastScan = null;   // the last screenshot, so "scan it anyway" can redo it
+async function scanBlob(blob, label, anyway = false) {
+  lastScan = {blob, label};
+  if (!idx) { setSub("Game data isn't loaded yet" + (loadError ? ` (${loadError})` : "") + ". Retrying…"); loadData(true); return; }
+  if (busy) return; busy = true;
+  const t0 = performance.now(); let grid = null;
+  try {
+    setStatus("Reading screenshot…");
+    const bmp = await createImageBitmap(blob);
+    lastBitmap = bmp; showCropPreview();
+    const c = cfg.crop || {x:0, y:0, w:1, h:1};
+    const sx = Math.round(c.x * bmp.width), sy = Math.round(c.y * bmp.height);
+    const sw = Math.round(c.w * bmp.width), sh = Math.round(c.h * bmp.height);
+    { const c1 = document.createElement("canvas"); c1.width = sw; c1.height = sh; const g1 = c1.getContext("2d", {willReadFrequently:true});
+      g1.drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh); grid = measureGrid(g1.getImageData(0, 0, sw, sh)); }
+    // A believable Tarkov grid: cells between about half and 1.6x the normal size for this screen height.
+    const plaus = grid && grid.py / sh > 0.027 && grid.py / sh < 0.095;
+    const cellY = plaus ? grid.py : 63 * sh / 1080, cellX = plaus && Math.abs(grid.px / grid.py - 1) > 0.15 ? grid.px : cellY;
+    // Small cells (smaller than 4K-sized, 126 px) are enlarged 2x (tested: exactly 2x reads better than in-between sizes);
+    // stretched screens (wide cells) are un-stretched so letters have their normal shape.
+    const scale = cfg.scale === "auto" ? (cellY < 118 ? 2 : 1) : +cfg.scale, scaleX = scale * cellY / cellX;
+    // Below 4K, label letters are only a few pixels tall: the screenshot is enlarged smoothly and read through a
+    // thin-stroke filter instead of a plain brightness cut-off (tested: 1080p went from almost nothing to ~40% of labels
+    // read in the first pass, 1440p from 21% to 55%; at 4K the plain cut-off reads best, so it stays there).
+    const lowres = cellY < 118;
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(sw * scaleX); cv.height = Math.round(sh * scale);
+    const g = cv.getContext("2d", {willReadFrequently:true});
+    g.imageSmoothingEnabled = lowres || scaleX !== scale; g.imageSmoothingQuality = "high";
+    g.drawImage(bmp, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    // Skip Tarkov's own UI bands: top menu tabs and the Quick Use bar + bottom menu. Painting them black
+    // turns them blank after the brightness cut-off, so they are never read.
+    if (cfg.skipBars) {
+      g.fillStyle = "#000";
+      const band = (y0, y1) => { const a = (y0 * bmp.height - sy) * scale, b = (y1 * bmp.height - sy) * scale;
+        if (b > 0 && a < cv.height) g.fillRect(0, Math.max(0, a), cv.width, Math.min(cv.height, b) - Math.max(0, a)); };
+      band(0, 0.05); band(0.885, 1);
+    }
+    const src = g.getImageData(0, 0, cv.width, cv.height);
+    const w = await getWorker();
+    // label text in lower-resolution screenshots has thinner, dimmer strokes, so it needs a lower cut-off
+    // (tested: 1440p reads best at about 145, 4K at 175)
+    // (thin-stroke mode cut-offs are on the filter's 0-255 stroke strength, not brightness)
+    const base = lowres && cfg.thresh === "auto" ? 50 : cfg.thresh === "auto" ? 175 : +cfg.thresh, cuts = cfg.passes === "2" ? [base, base - 15] : [base];
+    const hat = lowres && cfg.thresh === "auto" ? topHat(src).th : null;
+    const total = new Map(), seen = new Map(), tints = {calib:{}, labels:{}, passes:cuts.length};
+    let first = null;
+    for (const th of cuts) {
+      const img = new ImageData(new Uint8ClampedArray(src.data), src.width, src.height), p = img.data;
+      for (let i = 0; i < p.length; i += 4) { const v = (hat ? hat[i >> 2] : p[i] * 0.3 + p[i+1] * 0.59 + p[i+2] * 0.11) > th ? 0 : 255; p[i] = p[i+1] = p[i+2] = v; }
+      g.putImageData(img, 0, 0);
+      const r = await w.recognize(cv, {}, {text:true, blocks:true}); if (!first) first = r.data;
+      tintSamples(r.data, src, tints);
+      const m = matchText(r.data.text); if (m.hovered) total.hovered = m.hovered;
+      for (const [k, g] of m) { const t = total.get(k); seen.set(k, (seen.get(k) || 0) + 1); if (!t || t.n < g.n) total.set(k, g); }
+    }
+    // Smart mode: re-read only the doubtful spots from the first pass (low-confidence words and 2-letter words),
+    // at the second brightness cut-off, instead of re-reading the whole screenshot.
+    const smart = cfg.passes === "smart";
+    const t1 = performance.now();
+    // Is this a Tarkov inventory at all (stash, raid inventory, a container)? Item labels sit against the right edge of
+    // a grid cell, so nearly all labels read there line up with the measured grid. Text that happens to match a label
+    // elsewhere (a web page, the desktop, gameplay without the inventory open) doesn't.
+    if (!anyway) {
+      const ls = labelSpots(first); let aligned = 0;
+      if (plaus) for (const p of ls) { const rel = (((p.x1 / scaleX - grid.ox) % grid.px) + grid.px) % grid.px / grid.px; if (rel > 0.86 || rel < 0.04) aligned++; }
+      const share = ls.length ? aligned / ls.length : 0;
+      // (a nearly empty container may show just one or two labels: those must all line up, on a clear grid)
+      const ok = plaus && ((aligned >= 2 && share >= 0.4 && (grid.vx >= 0.25 || share >= 0.7)) || (ls.length <= 2 && aligned >= 1 && aligned === ls.length && grid.vx >= 0.25));
+      if (!ok) {
+        const nt = new Map(); nt.notTarkov = true; render(nt, (performance.now() - t0) / 1000, label); return true;
+      }
+    }
+    const dups = [], explained = explainedRegions(first), spots = [], geo = cfg.passes !== "1" ? labelGeo(first, src) : null;
+    if (smart) await retryDoubtful(first, src, base - 15, w, total, seen, dups, explained, spots, lowres ? 1 : 2, geo, hat);
+    const t2 = performance.now();
+    if (cfg.passes !== "1") { setStatus("Checking for hidden labels…"); await readHiddenLabels(geo, w, total, seen, dups, explained, spots); }
+    const t3 = performance.now(), sec = v => (v / 1000).toFixed(1) + "s";
+    timing = `Reading ${sec(t1 - t0)}` + (smart ? ` · second look ${sec(t2 - t1)}` : "") + (cfg.passes !== "1" ? ` · hidden labels ${sec(t3 - t2)}` : "");
+    // 2-letter labels ("BD", "PS") are easy to misread out of UI clutter, so they must show up in both passes.
+    if (cuts.length > 1 || smart) for (const [k, g] of total) if (g.short && (seen.get(k) || 0) < 2) total.delete(k);
+    resolveByTint(total, tints);
+    // Hovering an item shows its full name in a tooltip: if that item is one of several sharing a label (and only
+    // one such label was seen), it identifies it exactly — handy for colour variants like the M-2 sword or keys.
+    if (total.hovered) for (const [, g] of total) {
+      const hit = g.ids.filter(id => total.hovered.includes(id));
+      if (g.ids.length > 1 && hit.length && g.n === 1) { g.ids = hit; g.byHover = true; }
+    }
+    await ensurePics();
+    if (PICS) { setStatus("Comparing item pictures…"); await resolveByPicture(total, src, cellY * scale, labelSpots(first).concat(spots)); }
+    render(total, (performance.now() - t0) / 1000, label);
+    return true;
+  } catch (e) { setSub("Scan failed: " + e.message); return false; }
+  finally { busy = false; readyStatus(); }
+}
+
+// ---------- telling apart items that share a label, by their picture ----------
+// Needs the optional picture pack (pictures.js, made by "Download item pictures.bat"). For each place a shared label
+// was read, the item's cell is cut out of the screenshot (the label always sits in the item's top-right corner) and
+// compared with each candidate's in-game picture, upright and turned either way, since rotated items show their
+// picture turned (and a long item's cell turns from wide to tall). The label, the count and the found-in-raid mark
+// are left out of the comparison. Only a clear winner is used; otherwise the item stays "any of N versions".
+let PICS = window.TLC_PICS || null, picsTry = 0;
+// The pack is big (about 35 MB), so it's only loaded when first needed: by the first scan, or when Settings is opened.
+// The launcher downloads/updates it in the background, so it may appear while the app is open: look for it again
+// (at most once a minute) when a scan needs it.
+function ensurePics() {
+  if (PICS || Date.now() - picsTry < 60e3) return Promise.resolve();
+  picsTry = Date.now();
+  return new Promise(res => { const sc = document.createElement("script"); sc.src = "pictures.js?" + picsTry;
+    sc.onload = () => { PICS = window.TLC_PICS || null; showPicState(); res(); }; sc.onerror = () => res(); document.head.appendChild(sc); });
+}
+function showPicState() {
+  const el = $("#picState"), info = window.TLC_PICS_INFO; if (!el) return;
+  el.textContent = info ? `installed · ${info.count} pictures · checked ${info.date}` : "not downloaded yet";
+  el.style.cssText = info ? "border:1px solid #8d929c;color:#e8eaee;background:transparent" : "border:1px dashed var(--line);color:var(--dim);background:transparent";
+}
+const picCache = new Map();
+function picOf(id) {
+  if (!PICS?.[id]) return null;
+  if (!picCache.has(id)) picCache.set(id, new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = "data:image/webp;base64," + PICS[id]; }));
+  return picCache.get(id);
+}
+// all places in the first pass where exactly one label was read, with where it is
+function labelSpots(data) {
+  const out = [];
+  for (const l of (data?.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines))) {
+    const ws = [...l.words].sort((a, b) => a.bbox.x0 - b.bbox.x0); let ph = [];
+    const flush = () => { if (!ph.length) return; const t = ph.map(x => (x.text || "").trim()).filter(Boolean), m = new Map();
+      matchWords(t, t.length >= 6, m);
+      if (m.size === 1) out.push({k:[...m.keys()][0], x0:Math.min(...ph.map(x => x.bbox.x0)), y0:Math.min(...ph.map(x => x.bbox.y0)), x1:Math.max(...ph.map(x => x.bbox.x1)), y1:Math.max(...ph.map(x => x.bbox.y1))});
+      ph = []; };
+    for (const x of ws) { const prev = ph[ph.length - 1], h = Math.max(8, x.bbox.y1 - x.bbox.y0); if (prev && x.bbox.x0 - prev.bbox.x1 > 1.2 * h) flush(); ph.push(x); }
+    flush();
+  }
+  return out;
+}
+async function resolveByPicture(total, src, pitch, spots) {
+  if (!PICS) return;
+  const groups = [...total].filter(([, g]) => g.ids.length > 1 && g.ids.filter(id => PICS[id]).length > 1);
+  if (!groups.length) return;
+  const W = src.width, H = src.height, s = src.data, P = 24;   // P: comparison pixels per grid cell
+  const grey = (x, y) => { const i = (y * W + x) * 4; return s[i] * 0.3 + s[i+1] * 0.59 + s[i+2] * 0.11; };
+  // nudge a label's position to the real cell border: borders are slightly lighter lines just right of / above the label
+  // Borders are thin lines a little lighter than both sides. The label read can run long (junk after it), so the
+  // right border is looked for from inside the label's span to a bit past it, below the label (where no text is).
+  const corner = sp => {
+    const span = Math.max(4, Math.round(pitch * 0.09)), ya = Math.min(H - 1, sp.y1 + 3), yb = Math.min(H - 1, sp.y0 + Math.round(pitch * 0.6));
+    const col = x => { let t = 0, n = 0; for (let y = ya; y < yb; y += 2) { t += grey(x, y); n++; } return n ? t / n : 0; };
+    let bx = sp.x1 + 2, best = -1e9;
+    for (let x = Math.max(3, Math.round(sp.x1 - 0.6 * (sp.x1 - sp.x0))); x <= Math.min(W - 4, sp.x1 + span); x++) { const v = col(x) - (col(x - 3) + col(x + 3)) / 2; if (v > best) { best = v; bx = x; } }
+    const xa = Math.max(0, Math.round(bx - pitch * 0.5)), row = y => { let t = 0, n = 0; for (let x = xa; x < bx; x += 2) { t += grey(x, y); n++; } return n ? t / n : 0; };
+    let by = sp.y0 - Math.round(pitch * 0.045); best = -1e9;
+    for (let y = Math.max(3, sp.y0 - span); y < sp.y0 && y < H - 3; y++) { const v = row(y) - (row(y - 3) + row(y + 3)) / 2; if (v > best) { best = v; by = y; } }
+    return {right:bx, top:by + 1};
+  };
+  const cv = document.createElement("canvas"), cg = cv.getContext("2d", {willReadFrequently:true});
+  const srcCv = document.createElement("canvas"); srcCv.width = W; srcCv.height = H; srcCv.getContext("2d").putImageData(src, 0, 0);
+  const sample = (img, sx, sy, sw, sh, ow, oh) => { cv.width = ow; cv.height = oh; cg.imageSmoothingEnabled = true; cg.imageSmoothingQuality = "high";
+    cg.drawImage(img, sx, sy, sw, sh, 0, 0, ow, oh); return cg.getImageData(0, 0, ow, oh).data; };
+  // turn an RGBA array (w x h) a quarter turn: dir 1 = clockwise, -1 = anticlockwise
+  const turn = (a, w, h, dir) => { const o = new Uint8ClampedArray(a.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const nx = dir > 0 ? h - 1 - y : y, ny = dir > 0 ? x : w - 1 - x, i = (y * w + x) * 4, j = (ny * h + nx) * 4;
+      o[j] = a[i]; o[j+1] = a[i+1]; o[j+2] = a[i+2]; o[j+3] = a[i+3]; } return o; };
+  const score = (a, b, keep) => {   // match of two same-size pictures over the kept pixels: pattern (grey) and colour
+    let n = 0, ma = 0, mb = 0, cr = 0, cgn = 0, cb = 0;
+    for (let i = 0; i < keep.length; i++) if (keep[i]) { const o = i * 4, ga = a[o] * 0.3 + a[o+1] * 0.59 + a[o+2] * 0.11, gb = b[o] * 0.3 + b[o+1] * 0.59 + b[o+2] * 0.11;
+      ma += ga; mb += gb; cr += a[o] - b[o]; cgn += a[o+1] - b[o+1]; cb += a[o+2] - b[o+2]; n++; }
+    if (n < 20) return -1; ma /= n; mb /= n;
+    let sab = 0, saa = 0, sbb = 0;
+    for (let i = 0; i < keep.length; i++) if (keep[i]) { const o = i * 4, da = a[o] * 0.3 + a[o+1] * 0.59 + a[o+2] * 0.11 - ma, db = b[o] * 0.3 + b[o+1] * 0.59 + b[o+2] * 0.11 - mb; sab += da * db; saa += da * da; sbb += db * db; }
+    const ncc = sab / (Math.sqrt(saa * sbb) + 1e-6), colour = (Math.abs(cr) + Math.abs(cgn) + Math.abs(cb)) / n / 3 / 255;
+    return ncc - 2 * colour;
+  };
+  for (const [k, g] of groups) {
+    const mine = [];   // this label's places, each once (the same label can be found by more than one step)
+    for (const p of spots) if (p.k === k && !mine.some(q => q.x0 < p.x1 && p.x0 < q.x1 && q.y0 < p.y1 && p.y0 < q.y1)) mine.push(p);
+
+    if (!mine.length) continue;
+    const cands = (await Promise.all(g.ids.map(async id => ({id, img:await picOf(id), it:idx.items.get(id)})))).filter(c => c.img);
+    const chosen = new Map();
+    for (const sp of mine) {
+      const c0 = corner(sp), res = [];
+      for (const c of cands) {
+        const cw = c.it.width || 1, ch = c.it.height || 1;
+        for (const dir of cw === ch ? [0, 1, -1] : [0, 1, -1]) {
+          const w = dir ? ch : cw, h = dir ? cw : ch, rw = w * pitch, rh = h * pitch, x0 = c0.right - rw, y0 = c0.top;
+          if (x0 < 0 || y0 + rh > H) continue;
+          const ow = w * P, oh = h * P;
+          const shot = sample(srcCv, x0, y0, rw, rh, ow, oh);
+          for (const zoom of [1, 1.25, 1.5]) {   // items with parts attached (helmets) show bigger in game than their picture
+          const zw = c.img.width / zoom, zh = c.img.height / zoom;
+          let pic = sample(c.img, (c.img.width - zw) / 2, (c.img.height - zh) / 2, zw, zh, cw * P, ch * P);
+          // the picture's own label strip and corner marks, turned along with the picture
+          let pm = new Uint8ClampedArray(cw * P * ch * P * 4);
+          for (let y = 0; y < ch * P; y++) for (let x = 0; x < cw * P; x++) { const lab = y < 0.26 * P && x > cw * P - 0.75 * P * Math.min(cw, 2), mark = y > ch * P - 0.3 * P && x > cw * P - 0.55 * P;
+            pm[(y * cw * P + x) * 4] = lab || mark ? 0 : 255; }
+          if (dir) { pic = turn(pic, cw * P, ch * P, dir); pm = turn(pm, cw * P, ch * P, dir); }
+          // what to skip in the screenshot: the label as read, plus the count and found-in-raid mark (bottom right)
+          const lx0 = (sp.x0 - x0) / rw * ow - 2, lx1 = (sp.x1 - x0) / rw * ow + 2, ly1 = (sp.y1 - y0) / rh * oh + 2;
+          const keep = new Uint8Array(ow * oh);
+          for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) {
+            const lab = y < ly1 && x > lx0 && x < lx1 + 4, mark = y > oh - 0.3 * P && x > ow - 0.55 * P;
+            keep[y * ow + x] = !lab && !mark && pm[(y * ow + x) * 4] ? 1 : 0; }
+          res.push({id:c.id, v:score(shot, pic, keep)});
+          }
+        }
+      }
+      const best = new Map(); for (const r of res) if (!best.has(r.id) || r.v > best.get(r.id)) best.set(r.id, r.v);
+      const order = [...best].sort((a, b) => b[1] - a[1]);
+      // a clear winner; or, if every close contender is something scans leave out anyway (three BD dogtag colours
+      // vs. a gear crate), it is one of those, so which exactly doesn't matter
+      const close = order.filter(([, v]) => v > order[0]?.[1] - 0.12);
+      // a strong match (0.6+) a clear step ahead, or a fair one (0.45+) far ahead of everything else; weaker matches are
+      // often items with parts attached (an assembled pistol looks a bit like its slide), so they stay "any of N"
+      const lead = order.length < 2 ? 1 : order[0][1] - order[1][1];
+      const sure = order.length && ((order[0][1] >= 0.6 && lead >= 0.12) || (order[0][1] >= 0.45 && lead >= 0.3));
+      if (order.length && order[0][1] >= 0.45 && ((sure && close.length === 1) || (order[0][1] >= 0.6 && close.every(([id]) => hiddenFromScan(id))))) chosen.set(order[0][0], (chosen.get(order[0][0]) || 0) + 1);
+    }
+    // more confident matches than the count read means a copy was missed in the count
+    const sure = [...chosen.values()].reduce((a, b) => a + b, 0); if (sure > g.n) g.n = sure;
+    for (const [id, n] of chosen) {
+      g.n -= n; const t = total.get(id);
+      if (t) t.n += n; else total.set(id, {ids:[id], n, short:g.short, byPicture:true});
+    }
+    if (g.n <= 0) total.delete(k);
+  }
+}
+
+// ---------- telling apart items that share a label, by cell tint ----------
+// Tarkov tints each item's grid cell by category (blue, violet, orange…). For labels shared by several items, the
+// cell colour next to the label can rule some out. To cope with different colour/gamma settings, every screenshot
+// calibrates itself: cells of items with a UNIQUE label (whose tint tarkov.dev records) show what each tint looks
+// like in this screenshot. Colours are compared by hue share (r,g,b divided by their sum), not brightness, and the
+// neutral tints (default/grey/black) are treated as one, since they only differ in brightness.
+const TINT_FALLBACK = {neutral:[.333, .337, .330], blue:[.252, .356, .400], violet:[.337, .265, .398], orange:[.437, .329, .233],
+  yellow:[.38, .38, .24], green:[.30, .40, .30], red:[.42, .29, .29]};
+const tintClass = bg => ["default", "grey", "black"].includes(bg) ? "neutral" : bg;
+function chromaAt(src, x0, y0, x1, y1) {
+  const h = Math.max(6, y1 - y0), px = [];
+  const take = (ax, ay, bx, by) => { for (let y = Math.max(0, ay); y < Math.min(src.height, by); y += 2) for (let x = Math.max(0, ax); x < Math.min(src.width, bx); x += 2) { const i = (y * src.width + x) * 4; px.push([src.data[i], src.data[i+1], src.data[i+2]]); } };
+  take(x0 - 2 * h, y0, x0 - 4, y1);          // background just left of the label
+  take(x0, y1 + 4, x1, y1 + 4 + h);           // and just under it
+  if (px.length < 8) return null;
+  const med = k => px.map(p => p[k]).sort((a, b) => a - b)[px.length >> 1], r = med(0), g = med(1), b = med(2), t = r + g + b;
+  return t < 15 || t > 450 ? null : [r / t, g / t, b / t];   // too dark or too bright to tell a hue
+}
+// Second look at the doubtful parts of the first pass. A phrase (words close together on one line) is doubtful if
+// a word was read with low confidence, is only 1-2 letters, or couldn't be explained by any label ("i EY Bastion",
+// "Salvo TT"). Each doubtful phrase is cut out (with some room around it), the pieces are stacked into one small strip
+// and re-read at a lower brightness cut-off; pieces still unclear get a third look at an even lower one.
+// For each piece, the better reading wins (the one explaining more of it with labels) and replaces the first pass's
+// reading of that piece, so one label can't be counted twice from two different readings.
+// Places in the first pass where a label was matched (each phrase = words close together on one line).
+function explainedRegions(data) {
+  const out = [];
+  for (const l of (data?.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines))) {
+    const ws = [...l.words].sort((a, b) => a.bbox.x0 - b.bbox.x0); let ph = [];
+    const flush = () => { if (!ph.length) return; const t = ph.map(x => (x.text || "").trim()).filter(Boolean);
+      if (matchWords(t, t.length >= 6, new Map()).score) out.push({x0:Math.min(...ph.map(x => x.bbox.x0)), y0:Math.min(...ph.map(x => x.bbox.y0)), x1:Math.max(...ph.map(x => x.bbox.x1)), y1:Math.max(...ph.map(x => x.bbox.y1))});
+      ph = []; };
+    for (const x of ws) { const prev = ph[ph.length - 1], h = Math.max(8, x.bbox.y1 - x.bbox.y0); if (prev && x.bbox.x0 - prev.bbox.x1 > 1.2 * h) flush(); ph.push(x); }
+    flush();
+  }
+  return out;
+}
+async function retryDoubtful(data, src, th, w, total, seen, dups, explained, spots, z = 1, geo = null, hat = null) {
+  const W = src.width, H = src.height, pass1 = new Set(total.keys());
+  const lines = (data?.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines));
+  let boxes = []; const known = [];   // known: every phrase the first pass matched, with where it is
+  for (const l of lines) {
+    if (l.words.length >= 3 && isTooltip(l.words.map(x => x.text).join(" "))) continue;
+    const ws = [...l.words].sort((a, b) => a.bbox.x0 - b.bbox.x0); let ph = [];
+    const flush = () => {
+      if (!ph.length) return;
+      const txt = ph.map(x => (x.text || "").trim()).filter(Boolean), m = new Map(), r = matchWords(txt, txt.length >= 6, m);
+      if (r.score) known.push({keys:new Set(m.keys()), x0:Math.min(...ph.map(x => x.bbox.x0)), x1:Math.max(...ph.map(x => x.bbox.x1)), y0:Math.min(...ph.map(x => x.bbox.y0)), y1:Math.max(...ph.map(x => x.bbox.y1)), h:Math.max(...ph.map(x => x.bbox.y1 - x.bbox.y0))});
+      const unclear = ph.some(x => { const t = csKey(x.text || ""); return /[A-Za-z]/.test(t) && !UI_WORDS.has(t) && (x.confidence < 85 || t.length <= 2); });
+      const x0 = Math.min(...ph.map(x => x.bbox.x0)), x1 = Math.max(...ph.map(x => x.bbox.x1)),
+            y0 = Math.min(...ph.map(x => x.bbox.y0)), y1 = Math.max(...ph.map(x => x.bbox.y1)), h = Math.max(8, Math.min(40, y1 - y0));
+      // only where a label can be: right under an item's top border (text printed on pictures and menus is skipped)
+      const ui = txt.some(t => { const c = csKey(t); return c.length > 2 && isCaps(c) && UI_WORDS.has(c); });   // a menu/slot title, not a label
+      if ((unclear || r.left > 0) && !ui && (!geo || geo.borderAbove(x0, x1, y0, true) || geo.borderRight(x1, y0, y1))) {
+        boxes.push({pad:h, x0:Math.max(0, x0 - h), y0:Math.max(0, y0 - Math.round(h * 0.6)), x1:Math.min(W, x1 + h), y1:Math.min(H, y1 + Math.round(h * 0.6)),
+                    best:{m, score:r.score, left:r.left}});
+      }
+      ph = [];
+    };
+    for (const x of ws) { const prev = ph[ph.length - 1], h = Math.max(8, x.bbox.y1 - x.bbox.y0);
+      if (prev && x.bbox.x0 - prev.bbox.x1 > 1.2 * h) flush(); ph.push(x); }
+    flush();
+  }
+  // merge overlapping pieces (their first readings are added together)
+  for (let again = true; again;) { again = false;
+    for (let i = 0; i < boxes.length && !again; i++) for (let j = i + 1; j < boxes.length; j++) { const a = boxes[i], b = boxes[j];
+      if (a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1) {
+        const m = new Map(a.best.m); for (const [k, g] of b.best.m) { const t = m.get(k); m.set(k, t ? {...t, n:t.n + g.n} : {...g}); }
+        boxes[i] = {pad:Math.max(a.pad, b.pad), x0:Math.min(a.x0, b.x0), y0:Math.min(a.y0, b.y0), x1:Math.max(a.x1, b.x1), y1:Math.max(a.y1, b.y1),
+                    best:{m, score:a.best.score + b.best.score, left:a.best.left + b.best.left}};
+        boxes.splice(j, 1); again = true; break; } } }
+  const area = boxes.reduce((s, b) => s + (b.x1 - b.x0) * (b.y1 - b.y0), 0);
+  if (!boxes.length || area > W * H * 0.4) return;      // nothing doubtful, or nearly everything is: keep the first reading
+  const addTo = (m, sign) => { for (const [k, g] of m) { const t = total.get(k);
+    if (sign > 0) { if (t) t.n += g.n; else total.set(k, {...g}); seen.set(k, Math.max(1, seen.get(k) || 0)); }
+    else if (t) { t.n -= g.n; if (t.n <= 0) total.delete(k); } } };
+  // (in thin-stroke mode, "brightness" below is the filter's stroke strength)
+  for (const [cut, zz] of z > 1 ? [[th, z], [th, 1]] : hat ? [[40, 1], [28, 1]] : [[th, 1], [th - 20, 1]]) {
+    // third look (at original size: enlarging sometimes hurts) only for short pieces still unexplained, or explained
+    // only by a 1-2 letter label that still needs confirming (a label is 1-4 words; long unexplained lines are menu text)
+    const third = zz !== z || cut !== th;   // the first round here is the second look; the next is the third
+    const todo = !third ? boxes : boxes.filter(b => (b.best.left > 0 || !b.best.score || [...b.best.m.values()].every(g => g.short)) && b.x1 - b.x0 < 16 * (b.y1 - b.y0));
+    if (!todo.length) break;
+    // pieces are enlarged z times (smoothly, before the cut-off) so small labels get more pixels to read
+    // (only short pieces, the size of a label: long ones are mostly menu text and cost the most to enlarge)
+    for (const b of todo) b.z = b.x1 - b.x0 <= 7 * (b.y1 - b.y0) ? zz : 1;
+    const gap = 14, sw = Math.max(...todo.map(b => (b.x1 - b.x0) * b.z)) + 2 * gap, sh = todo.reduce((s, b) => s + (b.y1 - b.y0) * b.z + gap, gap);
+    const strip = document.createElement("canvas"); strip.width = sw; strip.height = sh;
+    const sg = strip.getContext("2d", {willReadFrequently:true}); sg.fillStyle = "#fff"; sg.fillRect(0, 0, sw, sh);
+    let y = gap; const s = src.data, gr = hat ? (x, yy) => hat[yy * W + x] : (x, yy) => { const i = (yy * W + x) * 4; return s[i] * 0.3 + s[i+1] * 0.59 + s[i+2] * 0.11; };
+    for (const b of todo) {
+      const z = b.z, bw = b.x1 - b.x0, bh = b.y1 - b.y0, ow = bw * z, oh = bh * z, part = new ImageData(ow, oh), q = part.data;
+      for (let r = 0; r < oh; r++) for (let c = 0; c < ow; c++) {
+        const fy = Math.min(bh - 1.001, Math.max(0, (r + 0.5) / z - 0.5)), fx = Math.min(bw - 1.001, Math.max(0, (c + 0.5) / z - 0.5)), iy = fy | 0, ix = fx | 0, ay = fy - iy, ax = fx - ix;
+        const X = b.x0 + ix, Y = b.y0 + iy;
+        const g = (gr(X, Y) * (1 - ax) + gr(X + 1, Y) * ax) * (1 - ay) + (gr(X, Y + 1) * (1 - ax) + gr(X + 1, Y + 1) * ax) * ay;
+        const v = g > cut ? 0 : 255, o = (r * ow + c) * 4; q[o] = q[o+1] = q[o+2] = v; q[o+3] = 255; }
+      sg.putImageData(part, gap, y); b.row = [y, y + oh]; y += oh + gap;
+    }
+    const r = await w.recognize(strip, {}, {text:true, blocks:true});
+    const rl = (r.data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines));
+    for (const b of todo) {
+      const m = new Map(), lb = [], toks = new Set(); let score = 0, left = 0;
+      for (const l of rl) { const cy = (l.bbox.y0 + l.bbox.y1) / 2; if (cy < b.row[0] || cy > b.row[1]) continue;
+        const lw = l.words.filter(x => (x.text || "").trim()), ws = lw.map(x => x.text.trim()); if (ws.length >= 3 && isTooltip(ws.join(" "))) continue;
+        ws.forEach(t => toks.add(t));
+        const res = matchWords(ws, ws.length >= 6, m); score += res.score; left += res.left;
+        if (res.score) { const lm = new Map(); matchWords(ws, ws.length >= 6, lm);
+          lb.push({x0:b.x0 + (l.bbox.x0 - gap) / b.z, x1:b.x0 + (l.bbox.x1 - gap) / b.z, y0:b.y0 + (l.bbox.y0 - b.row[0]) / b.z, y1:b.y0 + (l.bbox.y1 - b.row[0]) / b.z, k:lm.size === 1 ? [...lm.keys()][0] : null}); } }
+      // A label found only now, overlapping or right below the same label already read in the first pass, is that same
+      // label read again (pieces can clip a neighbour) or the item's name printed on its picture (an MRE bag says "MRE").
+      // Set aside for now: if it turns out to sit right under an item's top border, it's a real label of another item
+      // (two MP5s stacked); readHiddenLabels checks that.
+      for (const k of [...m.keys()]) if (!b.best.m.has(k) && known.some(p => p.keys.has(k) && p.x0 < b.x1 && b.x0 < p.x1 && b.y1 > p.y0 && b.y0 < p.y1 + 8 * p.h)) {
+        if (!third) dups.push({k, g:m.get(k), b});
+        score -= csKey(idx.items.get(m.get(k).ids[0])?.shortName || "").length; m.delete(k); }
+      // same for a label read once before and now twice in the same piece: keep the first count
+      for (const [k, g] of m) { const o = b.best.m.get(k); if (o && g.n > o.n) m.set(k, {...g, n:o.n}); }
+      // read the same both times: confirmed (short labels also count if the first pass read them elsewhere on that line)
+      for (const [k, g] of m) if (b.best.m.has(k) || (g.short && pass1.has(k))) seen.set(k, (seen.get(k) || 1) + 1);
+      // a short label from the first pass, written exactly the same again in this piece next to other text, also counts
+      for (const k of pass1) { const g = total.get(k); if (!g?.short || m.has(k)) continue;
+        if (toks.has(idx.items.get(g.ids[0]).shortName)) seen.set(k, (seen.get(k) || 1) + 1); }
+      if (score > b.best.score || (score === b.best.score && score > 0 && left < b.best.left)) {
+        addTo(b.best.m, -1); addTo(m, +1); b.best = {m, score, left}; b.lines = lb;
+      }
+    }
+  }
+  for (const b of boxes) if (b.lines) { explained.push(...b.lines); for (const l of b.lines) if (l.k) spots.push(l); }   // just the lines that matched
+}
+
+// Labels nothing was read at, usually because a bright item picture sits right under the white label text (often a
+// rotated item). Label letters are thin strokes; pictures are mostly broad shapes. A "top-hat" filter keeps only thin
+// bright strokes, which leaves the label as clean text. Label-shaped groups of strokes that sit just under an item's
+// top border and weren't read before are cut out, enlarged 2x and read in one go. Any still unreadable are listed in
+// the results with a picture, so nothing goes missing silently.
+// The item grid, measured from the screenshot itself (so any resolution, aspect ratio, stretched 4:3 or interface
+// scale works): cell borders are thin lines a little lighter than both sides, repeating every cell. The spacing that
+// repeats most strongly is the cell size; columns and rows are measured separately (stretched screens have wide cells).
+function measureGrid(img) {
+  const W = img.width, H = img.height, d = img.data, g = new Int16Array(W * H);
+  for (let i = 0; i < W * H; i++) g[i] = (d[i*4] * 77 + d[i*4+1] * 150 + d[i*4+2] * 29) >> 8;
+  const col = new Float64Array(W), row = new Float64Array(H);
+  for (let y = 2; y < H - 2; y++) for (let x = 2, i = y * W + 2; x < W - 2; x++, i++) { const c = g[i];
+    if (c > g[i - 2] + 6 && c > g[i + 2] + 6) col[x]++;
+    if (c > g[i - 2 * W] + 6 && c > g[i + 2 * W] + 6) row[y]++; }
+  const period = (p, maxL, harm, big) => { const n = p.length; let m = 0; for (const v of p) m += v; m /= n;
+    const q = p.map(v => v - m); let e = 0; for (const v of q) e += v * v; let best = {L:0, v:0};
+    const ac = new Float64Array(maxL + 2);
+    for (let L = 20; L <= maxL + 1; L++) { let s = 0; for (let i = 0; i + L < n; i++) s += q[i] * q[i + L]; ac[L] = s / (e + 1e-9); if (L >= 25 && L <= maxL && ac[L] > best.v) best = {L, v:ac[L]}; }
+    // (rows, where lines are faint, or columns giving a too-big cell) A grid also repeats every 2 or 3 cells; if a half or a third of the best spacing repeats nearly as strongly, that's the cell.
+    if (harm || best.L > big) for (const k of [3, 2]) { const L0 = Math.round(best.L / k); if (L0 < 25) continue;
+      let b = L0; for (const L of [L0 - 1, L0 + 1]) if (ac[L] > ac[b]) b = L;
+      if (ac[b] >= 0.6 * best.v) return {L:b, v:ac[b]}; }
+    return best; };
+  const phase = (p, L) => { let bo = 0, bv = -1; for (let o = 0; o < L; o++) { let s = 0; for (let i = o; i < p.length; i += L) s += p[i] + 0.5 * ((p[i-1] || 0) + (p[i+1] || 0)); if (s > bv) { bv = s; bo = o; } } return bo; };
+  const cx = period(col, Math.min(240, W / 3 | 0), false, 0.095 * H), cy = period(row, Math.min(240, H / 3 | 0), true);
+  const px = cx.L, py = cy.v > 0.25 && cy.L / px > 0.6 && cy.L / px < 1.7 ? cy.L : px;   // rows are often faint: then cells are square
+  return px ? {px, py, ox:phase(col, px), oy:phase(row, py), vx:cx.v, vy:cy.v} : null;
+}
+// grey, and its "top-hat" (grey minus its 5x5 opening): only thin bright strokes, i.e. label letters and borders.
+// Kept for the scan in progress so the steps that need it compute it once.
+let hatCache = null;
+function topHat(src) {
+  const W = src.width, H = src.height, N = W * H, s = src.data;
+  // grey, then top-hat = grey - opening (5x5 min, then 5x5 max)
+  const g = new Uint8Array(N); for (let i = 0; i < N; i++) g[i] = (s[i*4] * 0.3 + s[i*4+1] * 0.59 + s[i*4+2] * 0.11) | 0;
+  // 5-wide min or max along rows (st = 1) or columns (st = W); edges just copy
+  const pass = (a, horiz, useMax) => { const o = a.slice(), st = horiz ? 1 : W;
+    const x0 = horiz ? 2 : 0, x1 = horiz ? W - 2 : W, y0 = horiz ? 0 : 2, y1 = horiz ? H : H - 2;
+    for (let y = y0; y < y1; y++) for (let x = x0, i = y * W + x0; x < x1; x++, i++) {
+      let v = a[i - 2 * st], t = a[i - st];
+      if (useMax) { if (t > v) v = t; t = a[i]; if (t > v) v = t; t = a[i + st]; if (t > v) v = t; t = a[i + 2 * st]; if (t > v) v = t; }
+      else { if (t < v) v = t; t = a[i]; if (t < v) v = t; t = a[i + st]; if (t < v) v = t; t = a[i + 2 * st]; if (t < v) v = t; }
+      o[i] = v; }
+    return o; };
+  const op = pass(pass(pass(pass(g, true, false), false, false), true, true), false, true);
+  const th = new Uint8Array(N); for (let i = 0; i < N; i++) th[i] = g[i] - op[i];
+  return hatCache = {src, th};
+}
+// Where labels can be: every label sits right under an item's top border, a thin line a little lighter than both
+// sides. A "top-hat" filter (grey minus its 5x5 opening) keeps only thin bright strokes: label letters and borders.
+function labelGeo(data, src) {
+  const W = src.width, H = src.height, N = W * H, s = src.data;
+  const words = (data?.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines.flatMap(l => l.words)));
+  const hs = words.filter(x => csKey(x.text || "").length >= 3 && x.confidence > 80).map(x => x.bbox.y1 - x.bbox.y0).sort((a, b) => a - b);
+  if (hs.length < 3) return null;
+  const h = hs[hs.length >> 1];
+  const {th} = hatCache && hatCache.src === src ? hatCache : topHat(src);
+
+  // a border line just above x0..x1: along most of it, or (loose) along a stretch at least 1.5 letters long,
+  // for a phrase that runs past its own cell
+  const borderAbove = (x0, x1, yTop, loose) => { x0 = Math.max(0, Math.round(x0)); x1 = Math.min(W - 1, Math.round(x1)); const bw = x1 - x0 + 1;
+    for (let y = Math.max(0, yTop - Math.round(1.2 * h)); y < yTop - 1; y++) { let n = 0, run = 0, best = 0;
+      for (let x = x0; x <= x1; x++) if (th[y*W+x] > 12) { n++; if (++run > best) best = run; } else run = 0;
+      if (n >= 0.85 * bw || (loose && best >= Math.min(0.85 * bw, 1.5 * h))) return true; }
+    return false; };
+  // a border line just right of a label (labels are right-aligned in their cell)
+  const borderRight = (x1, y0, y1) => { x1 = Math.round(x1);
+    for (let x = x1 + 1; x <= Math.min(W - 1, x1 + Math.round(0.6 * h)); x++) { let n = 0;
+      for (let y = y0; y <= y1; y++) if (th[y*W+x] > 12) n++; if (n >= 0.85 * (y1 - y0 + 1)) return true; }
+    return false; };
+  return {W, H, N, s, words, h, th, borderAbove, borderRight};
+}
+async function readHiddenLabels(geo, w, total, seen, dups, explained, spots) {
+  if (!geo) return;
+  const {W, H, N, s, words, h, th, borderAbove, borderRight} = geo;
+  // Very short labels ("P", "US", "PP") in exactly a label's place (under an item's top border, against its right
+  // border) that matched nothing: the reader often gets their case or a look-alike wrong ("us" for US).
+  const inBox = (x, r) => x.bbox.x0 < r.x1 && r.x0 < x.bbox.x1 && x.bbox.y0 < r.y1 && r.y0 < x.bbox.y1;
+  for (const x of words) {
+    const cs = csKey(x.text || ""); if (!cs || cs.length > 3 || x.confidence < 60) continue;
+    // skip if a label ending right here was already matched (this word is its last part), or the word is a label itself
+    if (explained.some(r => inBox(x, r) && Math.abs(r.x1 - x.bbox.x1) < h * 0.5) || (cs.length > 1 && lookup(x.text.trim(), x.text.trim(), false))) continue;
+    if (!borderAbove(x.bbox.x0, x.bbox.x1, x.bbox.y0) || !borderRight(x.bbox.x1, x.bbox.y0, x.bbox.y1)) continue;
+    const swap = {O:"0", "0":"O", I:"1", "1":"I", l:"1", S:"5", "5":"S", B:"8", "8":"B"};
+    const tries = new Set([cs, cs.toUpperCase(), ...[...cs].flatMap((c, i) => swap[c] ? [cs.slice(0, i) + swap[c] + cs.slice(i + 1), (cs.slice(0, i) + swap[c] + cs.slice(i + 1)).toUpperCase()] : [])]);
+    const hits = [...tries].filter(t => idx.byCase.has(t)), labs = new Set(hits.map(t => idx.byCase.get(t).join(",")));
+    if (labs.size !== 1) continue;
+    const ids = idx.byCase.get(hits[0]), k = ids.join(","), t = total.get(k);
+    if (t) t.n += 1; else total.set(k, {ids, n:1, short:true}); seen.set(k, 2);
+    spots.push({k, x0:x.bbox.x0, y0:x.bbox.y0, x1:x.bbox.x1, y1:x.bbox.y1});
+  }
+  // short labels ("DD", "TP") read only once: still real if they sit right under an item's top border, like every label
+  for (const [k, g] of total) { if (!g.short || (seen.get(k) || 0) >= 2) continue; const lab = idx.items.get(g.ids[0]).shortName;
+    if (words.some(x => (x.text || "").trim() === lab && borderAbove(x.bbox.x0, x.bbox.x1, x.bbox.y0)) ||
+        spots.some(p => p.k === k && borderAbove(p.x0, p.x1, Math.round(p.y0)) && borderRight(p.x1, Math.round(p.y0), Math.round(p.y1)))) seen.set(k, 2); }
+  for (const d of dups || []) {     // labels set aside by the second look: real if right under an item's top border
+    const b = d.b, ph = Math.round((b.y1 - b.y0) / 2.2 * 0.6), px = Math.round((b.y1 - b.y0) / 2.2);
+    if (!borderAbove(b.x0 + px, b.x1 - px, b.y0 + ph)) continue;
+    const t = total.get(d.k); if (t) t.n += 1; else total.set(d.k, {...d.g, n:1});
+  }
+  // text pixels, minus long straight lines (item borders, scrollbars)
+  const b = new Uint8Array(N); for (let i = 0; i < N; i++) b[i] = th[i] > 60 ? 1 : 0;
+  const line = new Uint8Array(N);
+  for (let y = 0; y < H; y++) for (let x = 0, run = 0; x <= W; x++) { if (x < W && b[y*W+x]) run++; else { if (run >= 3 * h) for (let k = x - run; k < x; k++) line[y*W+k] = 1; run = 0; } }
+  for (let x = 0; x < W; x++) for (let y = 0, run = 0; y <= H; y++) { if (y < H && b[y*W+x]) run++; else { if (run >= 2 * h) for (let k = y - run; k < y; k++) line[k*W+x] = 1; run = 0; } }
+  // join the letters of a line: stretch each text pixel sideways by half a letter height, then group touching pixels
+  const j = new Uint8Array(N), half = h >> 1;
+  for (let y = 0; y < H; y++) { let last = -1e9;
+    for (let x = 0; x < W; x++) { const i = y*W+x; if (b[i] && !line[i]) { last = x; j[i] = 1; } else if (x - last <= half) j[i] = 1; }
+    last = 1e9; for (let x = W - 1; x >= 0; x--) { const i = y*W+x; if (b[i] && !line[i]) last = x; else if (last - x <= half) j[i] = 1; } }
+  const par = new Int32Array(N), find = i => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+  const uni = (a, c) => { a = find(a); c = find(c); if (a !== c) par[a] = c; };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y*W+x; if (!j[i]) continue; par[i] = i;
+    if (x > 0 && j[i-1]) uni(i, i-1);
+    if (y > 0) { if (j[i-W]) uni(i, i-W); if (x > 0 && j[i-W-1]) uni(i, i-W-1); if (x < W - 1 && j[i-W+1]) uni(i, i-W+1); } }
+  const box = new Map();
+  for (let i = 0; i < N; i++) if (j[i]) { const r = find(i), x = i % W, y = (i / W) | 0, q = box.get(r);
+    if (!q) box.set(r, {x0:x, y0:y, x1:x, y1:y}); else { if (x < q.x0) q.x0 = x; if (x > q.x1) q.x1 = x; if (y < q.y0) q.y0 = y; if (y > q.y1) q.y1 = y; } }
+  // spots already read: clear words, and anywhere a label was matched (first pass or second look).
+  // Low-confidence junk read over a label doesn't count, so that label still gets checked.
+  const read = words.filter(x => (x.text || "").trim() && x.confidence >= 80).map(x => x.bbox).concat(explained || []), cands = [];
+  for (const q of box.values()) {
+    const bw = q.x1 - q.x0 + 1, bh = q.y1 - q.y0 + 1;
+    if (bh < 0.75 * h || bh > 1.7 * h || bw < 0.5 * h) continue;   // label-height text, 1+ letters wide
+    let cov = 0; for (const r of read) { const ox = Math.min(q.x1, r.x1) + 3 - Math.max(q.x0, r.x0) + 3, oy = Math.min(q.y1, r.y1) + 3 - Math.max(q.y0, r.y0) + 3; if (ox > 0 && oy > 0) cov += ox * oy; }
+    if (cov > 0.3 * bw * bh) continue;   // already read in the first pass
+    if (!borderAbove(q.x0, q.x1, q.y0)) continue;   // an item's top border: a long thin line just above
+    if (bw < 1.8 * h && !borderRight(q.x1, q.y0, q.y1)) continue;   // short ones must also end at a cell's right border
+    // labels are white or grey; coloured strokes are something else (the orange "SPEC" stamp on special slots)
+    let n = 0, chroma = 0;
+    for (let y = q.y0; y <= q.y1; y++) for (let x = q.x0; x <= q.x1; x++) { const i = y*W+x; if (th[i] <= 60) continue; const o = i * 4;
+      chroma += Math.max(s[o], s[o+1], s[o+2]) - Math.min(s[o], s[o+1], s[o+2]); n++; }
+    if (n && chroma / n < 45) cands.push(q);
+  }
+  if (!cands.length || cands.length > 40) return;
+  const gap = 12, pad = 5, sw = Math.max(...cands.map(q => q.x1 - q.x0 + 1 + 2 * pad)) * 2 + 2 * gap;
+  const sh = cands.reduce((t, q) => t + (q.y1 - q.y0 + 1 + 2 * pad) * 2 + gap, gap);
+  const strip = document.createElement("canvas"); strip.width = sw; strip.height = sh;
+  const sg = strip.getContext("2d"); sg.fillStyle = "#fff"; sg.fillRect(0, 0, sw, sh);
+  let y = gap;
+  for (const q of cands) {
+    const x0 = Math.max(0, q.x0 - pad), y0 = Math.max(0, q.y0 - pad), cw = Math.min(W, q.x1 + pad + 1) - x0, ch = Math.min(H, q.y1 + pad + 1) - y0;
+    const part = new ImageData(cw * 2, ch * 2), d = part.data;
+    // enlarge smoothly (bilinear) before the cut-off, so letters keep their shape (5 stays 5, not S)
+    for (let r = 0; r < ch * 2; r++) for (let c = 0; c < cw * 2; c++) {
+      const fy = Math.min(ch - 1.001, Math.max(0, (r - 0.5) / 2)), fx = Math.min(cw - 1.001, Math.max(0, (c - 0.5) / 2)), iy = fy | 0, ix = fx | 0, ay = fy - iy, ax = fx - ix;
+      const p = (yy, xx) => th[(y0 + yy) * W + x0 + xx];
+      const t = (p(iy, ix) * (1 - ax) + p(iy, ix + 1) * ax) * (1 - ay) + (p(iy + 1, ix) * (1 - ax) + p(iy + 1, ix + 1) * ax) * ay;
+      const v = t > 60 ? 0 : 255, o = (r * cw * 2 + c) * 4; d[o] = d[o+1] = d[o+2] = v; d[o+3] = 255; }
+    sg.putImageData(part, gap, y); q.row = [y, y + ch * 2]; q.crop = [x0, y0, cw, ch]; y += ch * 2 + gap;
+  }
+  const r = await w.recognize(strip, {}, {text:true, blocks:true});
+  const rl = (r.data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines));
+  const unread = [];
+  for (const q of cands) {
+    const m = new Map(); let txt = "";
+    for (const l of rl) { const cy = (l.bbox.y0 + l.bbox.y1) / 2; if (cy < q.row[0] || cy > q.row[1]) continue;
+      const ws = l.words.map(x => (x.text || "").trim()).filter(Boolean); txt += ws.join(" ") + " "; matchWords(ws, ws.length >= 6, m); }
+    if (m.size) { for (const [k, g] of m) { const t = total.get(k); if (t) t.n += g.n; else total.set(k, {...g}); seen.set(k, 2); }
+      if (m.size === 1) spots.push({k:[...m.keys()][0], x0:q.x0, y0:q.y0, x1:q.x1, y1:q.y1}); continue; }
+    const letters = txt.split(/\s+/).map(csKey).filter(t => t.length >= 3 && /[A-Za-z]{2,}/.test(t));
+    if (!letters.length || letters.every(t => UI_WORDS.has(t.toUpperCase()))) continue;   // nothing letter-like, or only game UI text ("SPEC" stamp)
+    // ammo calibre text printed on weapons and magazines (545x39, 9x19PARA, 556x45NATO), and money: not labels to look up
+    if (/^\d{1,3}x\d{2}/i.test(csKey(txt)) || /^(usd|eur|rub)/i.test(csKey(txt))) continue;
+    // couldn't be read: keep a picture of that spot (label plus a bit of the item below it) for the results
+    const [x0, y0, cw] = q.crop, x1 = Math.max(0, x0 + cw - 4 * h), wid = Math.min(W, x0 + cw + 4) - x1, hei = Math.min(H - y0, 4 * h);
+    const c = document.createElement("canvas"); c.width = wid; c.height = hei;
+    const pic = new ImageData(wid, hei); for (let r2 = 0; r2 < hei; r2++) pic.data.set(s.subarray(((y0 + r2) * W + x1) * 4, ((y0 + r2) * W + x1 + wid) * 4), r2 * wid * 4);
+    c.getContext("2d").putImageData(pic, 0, 0);
+    unread.push({img:c.toDataURL(), text:txt.replace(/[^A-Za-z0-9 .\-]/g, "").trim()});
+  }
+  if (unread.length) total.unread = unread;
+}
+
+function tintSamples(data, src, tints) {
+  const words = (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines.flatMap(l => l.words)));
+  for (const w of words) {
+    const t = (w.text || "").trim(); if (t.length < 2) continue;
+    const ids = idx.byExact.get(t) || idx.byCase.get(csKey(t)); if (!ids) continue;
+    const c = chromaAt(src, w.bbox.x0, w.bbox.y0, w.bbox.x1, w.bbox.y1); if (!c) continue;
+    if (ids.length === 1) { const cl = tintClass(idx.items.get(ids[0]).bg); (tints.calib[cl] = tints.calib[cl] || []).push(c); }
+    else { const k = ids.join(","); (tints.labels[k] = tints.labels[k] || []).push(c); }
+  }
+}
+function resolveByTint(total, tints) {
+  const ref = {}; for (const [cl, v] of Object.entries(TINT_FALLBACK)) ref[cl] = v;
+  for (const [cl, arr] of Object.entries(tints.calib)) if (arr.length >= 2) ref[cl] = [0, 1, 2].map(k => arr.map(a => a[k]).sort((a, b) => a - b)[arr.length >> 1]);
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  for (const [k, g] of total) {
+    if (g.ids.length < 2) continue;
+    const samples = tints.labels[g.ids.join(",")]; if (!samples?.length) continue;
+    const classes = [...new Set(g.ids.map(id => tintClass(idx.items.get(id).bg)))]; if (classes.length < 2) continue;
+    const votes = samples.map(c => { const d = classes.map(cl => [cl, dist(c, ref[cl] || TINT_FALLBACK.neutral)]).sort((a, b) => a[1] - b[1]);
+      return d[0][1] < 0.06 && d[1][1] > d[0][1] * 1.6 ? d[0][0] : null; });   // only clear matches count
+    // majority vote: ≥70% of the clear sightings must agree (one odd cell, e.g. an equipped slot, doesn't block it)
+    const clear = votes.filter(Boolean), tally = {}; for (const v of clear) tally[v] = (tally[v] || 0) + 1;
+    const [win, nWin] = Object.entries(tally).sort((a, b) => b[1] - a[1])[0] || [];
+    if (!win || nWin < clear.length * 0.7) continue;
+    const keep = g.ids.filter(id => tintClass(idx.items.get(id).bg) === win);
+    if (keep.length) { g.ids = keep; g.byTint = true; g.n = Math.max(1, Math.min(g.n, Math.round(nWin / (tints.passes || 1)))); }
+  }
+}
+
+// ---------- item value ----------
+// Price from tarkov.dev: 24h flea average, or the best trader price for flea-banned items. Colour tiers go by
+// value per inventory slot, like common loot-value tools: grey <10k, white <25k, lavender <50k, purple <100k, pink 100k+.
+const money = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(Math.round(n));
+// What an item is realistically worth to this player: trader price always works; flea only if open to them
+// (overall flea level and the item's own flea level), backed by enough listings, and not skewed by outliers.
+function priceInfo(it) {
+  const lv = +cfg.level || 1, need = Math.max(idx.flea.minLevel || 0, it.fleaLvl || 0);
+  let flea = it.flea || it.low || 0, why = "";
+  if (it.low && it.flea > 3 * it.low) { flea = it.low; why = "24h average looks skewed, using lowest listing"; }
+  const fleaOk = flea > 0 && idx.flea.enabled && lv >= need && (it.offers || 0) >= 5;
+  const fleaWhy = !flea ? "no flea price (flea-banned or never listed)" : !idx.flea.enabled ? "flea market disabled in this mode"
+    : lv < need ? `you can't list it on the flea until level ${need}` : (it.offers || 0) < 5 ? `only ${it.offers || 0} recent listings, price unreliable` : why || "enough listings";
+  const T = {v:it.trader || 0, src:"T"}, F = {v:flea, src:"F"};
+  let main = cfg.valueBasis === "flea" ? (F.v ? F : T) : cfg.valueBasis === "trader" ? (T.v ? T : F) : (fleaOk && F.v > T.v ? F : T.v ? T : F);
+  const other = main === F ? T : F;
+  return {main, other:other.v ? other : null, fleaOk, fleaWhy, it};
+}
+// Highest of trader price and (outlier-corrected) flea price among the items sharing a label.
+function topPrice(ids) {
+  let m = 0;
+  for (const id of ids) {
+    const it = idx.items.get(id); let flea = it.flea || it.low || 0;
+    if (it.low && it.flea > 3 * it.low) flea = it.low;
+    m = Math.max(m, it.trader || 0, flea);
+  }
+  return m;
+}
+// For a label shared by several items we can't know which one was seen, so value it by the cheapest
+// (no false "valuable" signals) and show the range in the chip.
+function valueOf(ids) {
+  if (ids.length > 1) {
+    const each = ids.map(id => valueOf([id])).filter(Boolean);
+    if (!each.length) return null;
+    const lo = each.reduce((a, b) => b.per < a.per ? b : a), hi = each.reduce((a, b) => b.v > a.v ? b : a);
+    return {...lo, hiV:hi.v, each, range:each.length > 1 && hi.v !== lo.v};
+  }
+  return valueOne(ids);
+}
+function valueOne(ids) {
+  let best = null;
+  for (const id of ids) {
+    const it = idx.items.get(id), p = priceInfo(it), v = p.main.v;
+    if (v && (!best || v / (it.slots || 1) > best.per)) best = {...p, v, per:v / (it.slots || 1), slots:it.slots || 1, name:it.name};
+  }
+  return best;
+}
+function valueChip(ids, esc) {
+  const b = valueOf(ids); if (!b) return "";
+  if (b.range) {   // shared label: show the range, coloured by the cheapest possibility
+    const tierR = b.per >= 1e5 ? 4 : b.per >= 5e4 ? 3 : b.per >= 2.5e4 ? 2 : b.per >= 1e4 ? 1 : 0;
+    const tipR = "This label is used by several items; the app can't tell which one it saw.\nTo identify it exactly: hover over it in game and take another screenshot.\n" +
+      b.each.sort((x, y) => x.v - y.v).map(e => `${e.name}: ₽${e.v.toLocaleString()} (${e.main.src === "F" ? "flea" : "trader"})`).join("\n");
+    return `<span class="chip v${tierR}" title="${esc(tipR)}">₽${money(b.v)}–${money(b.hiV)} <span style="opacity:.7;font-weight:400">?</span></span>`;
+  }
+  const it = b.it, tier = b.per >= 1e5 ? 4 : b.per >= 5e4 ? 3 : b.per >= 2.5e4 ? 2 : b.per >= 1e4 ? 1 : 0;
+  const tip = [`${b.name}`,
+    `Trader: ${it.trader ? `₽${it.trader.toLocaleString()} from ${it.traderName}` : "no trader buys it"}`,
+    `Flea: ${it.flea || it.low ? `avg ₽${(it.flea || 0).toLocaleString()}, lowest ₽${(it.low || 0).toLocaleString()}, ${it.offers || 0} listings` : "none"} (${b.fleaWhy})`,
+    `Showing: ${b.main.src === "F" ? "flea" : "trader"}${b.slots > 1 ? ` · ${b.slots} slots = ₽${Math.round(b.per).toLocaleString()} per slot` : ""}`,
+    ids.length > 1 ? "Highest of the items sharing this label" : ""].filter(Boolean).join("\n");
+  return `<span class="chip v${tier}" title="${esc(tip)}">${b.main.src} ₽${money(b.v)}${b.slots > 1 ? `<span style="opacity:.7;font-weight:400"> ·${money(b.per)}/slot</span>` : ""}` +
+    (cfg.showBoth && b.other ? `<span style="opacity:.55;font-weight:400"> · ${b.other.src} ${money(b.other.v)}${b.other.src === "F" && !b.fleaOk ? "?" : ""}</span>` : "") + `</span>`;
+}
+// Small item picture from tarkov.dev (loaded by the browser and cached; blank if it can't load).
+const icon = ids => { const it = ids.length && idx.items.get(ids[0]); return it && it.icon ? `<img class="ic" loading="lazy" alt="" src="${it.icon}" onerror="this.style.visibility='hidden'">` : `<span class="ic"></span>`; };
+// If every item sharing a label is the same thing in a different colour/pattern ("ULACH helmet (Black)",
+// "ULACH helmet (Sand)"…), returns that common name; otherwise null.
+function variantBase(ids) {
+  if (ids.length < 2) return null;
+  const bases = new Set(ids.map(id => (idx.items.get(id)?.name || "").replace(/\s*\([^)]*\)\s*$/, "").trim()));
+  return bases.size === 1 ? [...bases][0] : null;
+}
+const KORD = {quest:0, hideout:1, gear:2};
+function needLabel(x, esc, short, link) {
+  // link: in scan results, quest and hideout names open that quest/station in the Search tab
+  const ql = t => link ? `<span class="golink" data-q="${x.key}" title="Show quest details">${t}</span>` : t;
+  if (x.kind === "hideout") return (short ? "" : "Hideout · ") + (link ? `<span class="golink" data-h="${x.key}" title="Show station details">${esc(x.for)}</span>` : esc(x.for));
+  const q = `${ql(esc(x.for))} (${esc(x.who)})${x.kappa ? (short ? " ★" : " ★Kappa") : ""}`;
+  if (x.kind === "quest") return (short ? "" : "Quest · ") + q;
+  const goal = x.goal && x.goal !== x.key ? `<div class="muted" style="font-size:12px">→ ${esc(x.goal)}${x.goalN > 1 ? ` <b>(×${x.goalN})</b>` : ""}</div>` : "";
+  return `${x.verb} during ${q}${x.with.length ? ` <span class="muted">with ${x.with.map(esc).join(" or ")}</span>` : ""}${goal}`;
+}
+const needAmt = x => x.kind === "gear" ? "" : `×${x.count}${x.fir ? '<span class="fir">FIR</span>' : ""}`;
+// Dogtags, secure containers and the audio recorder (special slot) aren't loot (your own equipped ones show up in every screenshot), so scans skip them unless a quest needs them.
+function hiddenFromScan(id) {
+  const n = idx.items.get(id)?.name || "";
+  if (/^Secure container/i.test(n) || /dogtag/i.test(n) || /^Audio recorder$/i.test(n)) return !openNeeds(id).length;   // unless a quest still needs it (e.g. Epsilon for The Choice)
+  return false;
+}
+// Money isn't loot to scan for: roubles, dollars, euros are always left out of results.
+const CURRENCY = new Set(["5449016a4bdc2d6f028b456f", "5696686a4bdc2da3298b456a", "569668774bdc2da2298b4568"]);
+function render(found, secs, label) {
+  if (found.notTarkov) {
+    $("#results").className = "";
+    $("#results").innerHTML = `<div class="wide unreadbar" style="display:block">No Tarkov inventory found in this screenshot, so it wasn't scanned for items. `+
+      `It looks like something other than your stash, an inventory or a container (another window, or gameplay with the inventory closed). `+
+      `<span class="lnk" id="scanAnyway" style="color:var(--acc);cursor:pointer;text-decoration:underline">Scan it anyway</span></div>` + keyBar();
+    lastRender = null;
+    setSub(`Last scan ${new Date().toLocaleTimeString()}${label ? " · " + label : ""} · no Tarkov inventory found · ${secs.toFixed(1)}s`);
+    return;
+  }
+  const found0 = found, hovered = found.hovered;
+  found = new Map([...found].filter(([, g]) => !g.ids.some(id => CURRENCY.has(id))).map(([k, g]) => [k, {...g, ids:g.ids.filter(id => !hiddenFromScan(id))}]).filter(([, g]) => g.ids.length));
+  const name = id => idx.items.get(id).name, esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;"}[c]));
+  const needed = []; let other = [];
+  for (const [, g] of found) {
+    const lbl = idx.items.get(g.ids[0]).shortName;
+    const base = variantBase(g.ids);   // same item in several colours, e.g. the ULACH helmet
+    if (g.ids.length > 6 && !base) { other.push({label:`${lbl} (label used by ${g.ids.length} items)`, ids:g.ids, n:g.n}); continue; }   // a real mix (e.g. FMJ ammo): show the price range only
+    const allVariants = g.ids.map(id => ({id, ns:openNeeds(id)})).filter(v => v.ns.length);
+    const variants = allVariants.map(v => ({...v, ns:visibleNeeds(v.ns)})).filter(v => v.ns.length);
+    if (allVariants.length && !variants.length) {   // needed, but only for kinds hidden by the filters: list it below with its (faded) tags
+      const ns = allVariants.flatMap(v => v.ns), sum = k => ns.filter(x => x.kind === k).reduce((t, x) => t + x.count, 0), firN = ns.filter(x => x.fir).reduce((t, x) => t + x.count, 0);
+      const tags = (sum("quest") ? `<span class="chip q">Q ×${sum("quest")}</span>` : "") + (sum("hideout") ? `<span class="chip h">H ×${sum("hideout")}</span>` : "") +
+        (ns.some(x => x.kind === "gear") ? `<span class="chip g">W</span>` : "") + (firN ? `<span class="chip f">FIR ×${firN}</span>` : "");
+      other.push({label:g.ids.length === 1 ? name(g.ids[0]) : base ? `${base} (any of ${g.ids.length} versions)` : lbl, ids:g.ids, n:g.n, tags, filtered:true}); continue;
+    }
+    if (!variants.length) { other.push({label:g.ids.length === 1 ? name(g.ids[0]) : base ? `${base} (any of ${g.ids.length} versions)` : lbl, ids:g.ids, n:g.n}); continue; }
+    needed.push({lbl, n:g.n, ids:g.ids, variants});
+  }
+  const prio = g => g.variants.flatMap(v => v.ns).reduce((s, x) => s + 1 + (x.fir ? 2 : 0) + (x.kappa ? 3 : 0), 0);
+  const per = g => valueOf(g.ids)?.per || 0;
+  // Items with found-in-raid needs always come first (most FIR first), then the chosen order.
+  const firOf = g => g.variants.flatMap(v => v.ns).filter(x => x.fir).reduce((s, x) => s + x.count, 0);
+  // FIR items: most expensive first (higher of trader or flea, ignoring whether you can use the flea yet).
+  const isFir = g => firOf(g) > 0;
+  needed.sort((a, b) => isFir(b) - isFir(a) || (isFir(a) ? topPrice(b.ids) - topPrice(a.ids) || firOf(b) - firOf(a) : 0) ||
+    (cfg.sortBy === "value" ? per(b) - per(a) : prio(b) - prio(a)));
+  let h = "";
+  for (const g of needed) {
+    const vb = variantBase(g.ids), title = g.ids.length === 1 ? name(g.ids[0]) : vb ? `${vb} (any of ${g.ids.length} versions)` : `${g.lbl}`;
+    // Variants sharing a label often satisfy the same requirement (e.g. any ushanka for Dressed to Kill):
+    // merge those so they're listed and counted once.
+    const merged = new Map();
+    for (const v of g.variants) for (const x of v.ns) {
+      const k = `${x.kind}|${x.key}|${x.level}|${x.verb || ""}|${x.goal || ""}`, m = merged.get(k);
+      if (m) { m.ids.push(v.id); m.x = {...m.x, count:Math.max(m.x.count, x.count), fir:m.x.fir || x.fir}; } else merged.set(k, {x, ids:[v.id]});
+    }
+    const shared = [...merged.values()].filter(m => m.ids.length > 1), single = [...merged.values()].filter(m => m.ids.length === 1);
+    const all = [...merged.values()].map(m => m.x), tot = all.reduce((s, x) => s + x.count, 0);
+    const groups = [];   // [{head, list}] in display order
+    if (shared.length) groups.push({head:g.variants.length > 1 ? `Any of: ${shared[0].ids.map(id => name(id)).join(" / ")}` : "", list:shared.map(m => m.x)});
+    for (const v of g.variants) { const l = single.filter(m => m.ids[0] === v.id).map(m => m.x); if (l.length) groups.push({head:g.ids.length > 1 ? name(v.id) : "", list:l}); }
+    if (cfg.layout2 !== "detailed") {
+      // every tag counts items: Q/H = how many go to quests / hideout, FIR = how many of the total must be found in raid
+      const qs = all.filter(x => x.kind === "quest"), hs = all.filter(x => x.kind === "hideout"), ng = all.length - qs.length - hs.length;
+      const qN = qs.reduce((s, x) => s + x.count, 0), hN = hs.reduce((s, x) => s + x.count, 0), nq = qs.length, nh = hs.length;
+      const firN = all.filter(x => x.fir).reduce((s, x) => s + x.count, 0), fir = firN > 0;
+      const score = firN > 0 ? 1e12 + topPrice(g.ids) : (0 + (cfg.sortBy === "value" ? Math.round(valueOf(g.ids)?.per || 0) : all.filter(x => x.kappa).length * 3 + all.filter(x => x.fir).length * 2 + all.length));
+      h += `<details class="ci" data-key="${esc(g.lbl)}" data-score="${score}"${cfg.layout2 === "auto" ? " open" : ""}><summary>${icon(g.ids)}<span class="nm" title="${esc(title)}">${goLink(g.ids, title, esc)} <small>×${g.n}</small></span><span class="tags">` +
+        (nq ? `<span class="chip q" title="${qN} for ${nq} quest${nq > 1 ? "s" : ""}">Q ×${qN}</span>` : "") + (nh ? `<span class="chip h" title="${hN} for ${nh} hideout upgrade${nh > 1 ? "s" : ""}">H ×${hN}</span>` : "") +
+        (ng ? `<span class="chip g" title="worn or used during ${ng} quest objective${ng > 1 ? "s" : ""} (not handed in)">W</span>` : "") + (fir ? `<span class="chip f" title="${firN} of the ${tot} must be found in raid${firN < tot ? `; the other ${tot - firN} can come from anywhere` : ""}">FIR ×${firN}</span>` : "") + valueChip(g.ids, esc) +
+        `<b style="min-width:26px;text-align:right">${tot || ""}</b></span></summary>`;
+      for (const gr of groups) {
+        if (gr.head) h += `<div class="need"><b>${esc(gr.head)}</b></div>`;
+        for (const x of gr.list.sort((a, b) => KORD[a.kind] - KORD[b.kind])) h += `<div class="need ${x.kind}"><span>${needLabel(x, esc, true, true)}</span><span>${needAmt(x)}</span></div>`;
+      }
+      h += "</details>"; continue;
+    }
+    h += `<div class="item"><h3><span style="display:flex;align-items:center;gap:6px">${icon(g.ids)}${goLink(g.ids, title, esc)} <small>×${g.n} on screen</small> ${valueChip(g.ids, esc)}</span><span>${tot ? tot + " needed" : "wear/use"}${(() => { const f = all.filter(x => x.fir).reduce((s, x) => s + x.count, 0); return f ? ` <span class="fir">(${f === tot ? "all" : f} FIR)</span>` : ""; })()}</span></h3>`;
+    if (g.ids.length > 1) h += `<div class="need muted"><span>Same label as: ${g.ids.map(id => esc(name(id))).join(" · ")}</span></div>`;
+    for (const gr of groups) {
+      if (gr.head) h += `<div class="need" style="padding-left:6px;margin-top:4px"><b>${esc(gr.head)}</b></div>`;
+      for (const x of gr.list.sort((a, b) => KORD[a.kind] - KORD[b.kind] || a.level - b.level))
+        h += `<div class="need ${x.kind}"><span>${needLabel(x, esc, false, true)}</span><span>${needAmt(x)}</span></div>`;
+    }
+    h += "</div>";
+  }
+  if (!found.size) h = `<p class="muted wide">No items recognised. Open your stash or inventory and try again, or adjust Settings → Brightness cut-off.</p>`;
+  else if (!needed.length) h = `<p class="muted wide">None of the ${found.size} items recognised are needed.</p>`;
+  if (!cfg.showOther) other = other.filter(o => o.filtered);   // filtered-out items always show, even if the "not needed" list is off
+  let hO = "";
+  if (other.length) {
+    other.sort((a, b) => (valueOf(b.ids)?.per || 0) - (valueOf(a.ids)?.per || 0));
+    const nf = other.filter(o => o.filtered).length;
+    hO += `<div class="wide muted ph" style="margin:8px 2px 4px;font-size:12.5px">${nf ? `Other items in this scan: not needed, or hidden by your filters (${other.length})` : `Not needed for your quests or hideout (${other.length})`}, most valuable per slot first</div>` +
+      other.map(o => `<div class="ci" style="background:var(--panel);border-radius:6px;padding:3px 8px;display:flex;gap:6px;align-items:center;font-size:13px">${icon(o.ids)}` +
+        `<span class="muted" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${o.ids.length ? goLink(o.ids, o.label, esc) : esc(o.label)} <small>×${o.n}</small></span>${o.tags ? `<span style="display:flex;gap:4px;opacity:.55" title="Hidden by your filters">${o.tags}</span>` : ""}${valueChip(o.ids, esc)}</div>`).join("");
+  }
+  const split = useSplit() && (needed.length || other.length);
+  h = split ? keyBar() + `<div class="twopane"><div class="pane"><div class="ph">Needed for your quests &amp; hideout (${needed.length})</div>${h}</div><div class="pane">${hO}</div></div>` : keyBar() + h + hO;
+  if (found0.unread?.length) h = `<div class="wide unreadbar">${found0.unread.length === 1 ? "1 label" : found0.unread.length + " labels"} couldn't be read. Click one to look it up in Search: ` +
+    found0.unread.map(u => `<img class="unread" data-q="${esc(u.text)}" src="${u.img}" title="Couldn't be read${u.text ? ` (best guess: ${esc(u.text)})` : ""}. Click to search">`).join("") + `</div>` + h;
+  if (hovered && ![...found.values()].some(g => g.byHover)) h = `<div class="wide warnbar">⚠ Your mouse was over the <b>${esc(idx.items.get(hovered[0])?.name || "an item")}</b> when you took this screenshot. Its tooltip may be hiding the labels of items next to it, so some may be missing. Move your mouse away from your items before taking the screenshot.</div>` + h;
+  $("#results").className = split ? "split" : cfg.layout2 === "detailed" ? "" : cfg.layout2 === "compact" ? "compact ltr" : "compact";
+  $("#results").innerHTML = h; lastSplit = !!split;
+  lastRender = [found0, secs, label]; manual = new Map(); fit();
+  setSub(`Last scan ${new Date().toLocaleTimeString()}${label ? " · " + label : ""} · ${found.size} labels recognised, ${needed.length} needed · ${secs.toFixed(1)}s`);
+}
+
+// ---------- result filters (the key above the results) ----------
+// Clicking a key button hides that kind of need; items with nothing left to show disappear.
+// The choice is saved, so it stays across scans and restarts until clicked again.
+const hideKinds = new Set(cfg.hideKinds || []);
+const KEYS = [["quest", "q", "Q", "quests"], ["hideout", "h", "H", "hideout"], ["gear", "g", "W", "wear/use in a quest"], ["fir", "f", "FIR", "found in raid"]];
+function keyBar() {
+  return `<div class="wide tipnote">💡 Tip: keep your mouse off your items when taking the screenshot, as tooltips hide labels</div>` +
+    `<div class="keybar wide">` + KEYS.map(([k, c, t, d]) => `<button class="fbtn ${c}${hideKinds.has(k) ? " off" : ""}" data-k="${k}" title="${hideKinds.has(k) ? "Show" : "Hide"} items only needed for ${d}">${t} ${d}</button>`).join("") +
+    (hideKinds.size ? `<span class="lnk" id="fshowall" style="color:var(--acc);cursor:pointer;text-decoration:underline">Show all</span>` : "") +
+    `</div><div class="wide muted" style="font-size:12.5px;margin:-2px 0 6px">Click a tag to hide/show those items · right number = total to collect · hover a tag for details · click a row to expand</div>`;
+}
+const visibleNeeds = ns => ns.filter(x => !hideKinds.has(x.kind) && !(hideKinds.has("fir") && x.fir));
+$("#results").addEventListener("click", e => { if (e.target.id === "scanAnyway" && lastScan) scanBlob(lastScan.blob, lastScan.label, true); });
+$("#results").addEventListener("click", e => { const u = e.target.closest("img.unread"); if (u) go({tab:"search", q:u.dataset.q || ""}); });
+$("#results").addEventListener("click", e => {
+  const b = e.target.closest(".fbtn"), all = e.target.closest("#fshowall");
+  if (!b && !all) return;
+  if (all) hideKinds.clear(); else hideKinds.has(b.dataset.k) ? hideKinds.delete(b.dataset.k) : hideKinds.add(b.dataset.k);
+  cfg.hideKinds = [...hideKinds]; saveCfg();
+  if (lastRender) render(...lastRender); else $("#results").innerHTML = emptyMsg() + keyBar();
+});
+const emptyMsg = () => `<p class="muted wide">Take a screenshot in game. Results appear here automatically once a screenshot folder is chosen.</p>`;
+
+// ---------- auto layout ----------
+// Shows every item's details while they fit; when they don't, folds the lowest-priority items into slim rows
+// (kappa and found-in-raid needs count as higher priority). Rows the user opened or closed by hand are left alone.
+let lastRender = null, manual = new Map(), fitting = false;
+function fit() {
+  if (cfg.layout2 !== "auto") return;
+  const box = $("#results"), rows = [...box.querySelectorAll("details.ci")];
+  if (!rows.length) return;
+  fitting = true;
+  for (const d of rows) d.open = manual.has(d.dataset.key) ? manual.get(d.dataset.key) : true;
+  const room = () => window.innerHeight - box.getBoundingClientRect().top - 12;
+  const auto = rows.filter(d => !manual.has(d.dataset.key)).sort((a, b) => a.dataset.score - b.dataset.score);
+  for (const d of auto) { if (box.scrollHeight <= room()) break; d.open = false; }
+  fitting = false;
+}
+$("#results").addEventListener("click", e => {
+  const sm = e.target.closest("summary"); if (!sm) return;
+  const d = sm.parentElement; manual.set(d.dataset.key, !d.open);
+});
+// Wide-screen layout: two panels (needed | not needed) once the window is wide enough, or always / never per Settings.
+let lastSplit = false;
+const zoomF = () => (+cfg.zoom || 100) / 100;
+const useSplit = () => cfg.wide === "split" || (cfg.wide === "auto" && innerWidth / zoomF() >= 1800);
+function applyZoom() { document.documentElement.style.zoom = zoomF(); }
+let fitTimer; window.addEventListener("resize", () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { if (lastRender && useSplit() !== lastSplit) render(...lastRender); else fit(); }, 150); });
+
+// ---------- cleanup of used screenshots ----------
+// Remembers exactly which files the scanner read (path, size, last-modified time). Cleanup only ever deletes files
+// on that list, only once they fall outside the "keep newest" buffer, and only if size and time still match.
+const permMode = () => cfg.keep !== "0" ? "readwrite" : "read";
+async function rememberScanned(path, file) {
+  const list = (await idb("get", "scanned").catch(() => null)) || [];
+  list.push({path, size:file.size, lm:file.lastModified, ts:Date.now()});
+  await idb("put", "scanned", list);
+}
+async function cleanup() {
+  if (!dir || cfg.keep === "0" || await dir.queryPermission({mode:"readwrite"}) !== "granted") return;
+  const list = (await idb("get", "scanned").catch(() => null)) || [], keep = cfg.keep === "now" ? 0 : +cfg.keep;
+  list.sort((a, b) => a.ts - b.ts);
+  let removed = 0;
+  while (list.length > keep) {
+    const e = list.shift(), parts = e.path.split("/"), fname = parts.pop();
+    if (!isImg(fname)) continue;
+    try {
+      let h = dir; for (const d of parts) h = await h.getDirectoryHandle(d);
+      const f = await (await h.getFileHandle(fname)).getFile();
+      if (f.size !== e.size || f.lastModified !== e.lm) continue;      // changed since we read it: leave it alone
+      await h.removeEntry(fname); known.delete(e.path); removed++;
+    } catch { /* already gone or moved: just forget it */ }
+  }
+  await idb("put", "scanned", list);
+  if (removed) setSub($("#sub").textContent + ` · cleaned up ${removed} old screenshot${removed > 1 ? "s" : ""}`);
+}
+
+// ---------- folder watching ----------
+let dir = null, known = new Map(), timer = null, resumeName = "";
+const isImg = n => /\.(png|jpe?g)$/i.test(n);
+
+// Lists images in the folder and up to two levels of subfolders (Game Bar can save per-game subfolders).
+async function listImages(h, prefix = "", depth = 0, out = []) {
+  for await (const e of h.values()) {
+    if (e.kind === "file" && isImg(e.name)) out.push([prefix + e.name, e]);
+    else if (e.kind === "directory" && depth < 2) await listImages(e, prefix + e.name + "/", depth + 1, out);
+  }
+  return out;
+}
+let lastCheck = 0;
+async function startWatching(handle) {
+  dir = handle; known = new Map();
+  for (const [p, e] of await listImages(dir)) known.set(p, (await e.getFile()).lastModified);
+  clearInterval(timer); timer = setInterval(poll, 1000);
+  $("#folderBtn").title = "Change screenshot folder"; resumeName = "";
+  readyStatus();
+}
+async function poll() {
+  if (!dir || busy) return;
+  try {
+    const list = await listImages(dir);
+    lastCheck = Date.now(); readyStatus();
+    for (const [p, e] of list) {
+      const f = await e.getFile();
+      if (known.get(p) === f.lastModified) continue;
+      known.set(p, f.lastModified);
+      if (document.hasFocus()) { setSub(`Ignored ${p}: it was taken while this window was in front`); continue; }
+      await new Promise(r => setTimeout(r, 400));          // let Windows finish writing the file
+      const file = await e.getFile();
+      known.set(p, file.lastModified);
+      if (await scanBlob(file, p)) { await rememberScanned(p, file); await cleanup(); if (!cfg.firstScan) { cfg.firstScan = true; saveCfg(); drawSetup(); } }
+      return;
+    }
+  } catch (e) { setSub("Lost access to the folder: " + e.message); clearInterval(timer); dir = null; readyStatus(); }
+}
+$("#folderBtn").onclick = async () => {
+  if (!window.showDirectoryPicker) { alert("This browser can't watch folders. Please use Microsoft Edge or Google Chrome."); return; }
+  try {
+    const saved = !dir && await idb("get", "dir").catch(() => null);
+    if (saved && await saved.requestPermission({mode:permMode()}) === "granted") return startWatching(saved);
+    const h = await showDirectoryPicker({id:"tarkovShots", mode:permMode(), startIn:"videos"});
+    const prev = await idb("get", "dir").catch(() => null);
+    if (!prev || !(await prev.isSameEntry(h))) await idb("put", "scanned", []);   // new folder: forget the old folder's list
+    await idb("put", "dir", h); startWatching(h);
+  } catch (e) { if (e.name !== "AbortError") setSub("Couldn't open folder: " + e.message); }
+};
+$("#showSetup").onclick = () => { cfg.setupHidden = false; cfg.setupAuto = false; saveCfg(); drawSetup(); window.scrollTo({top:0}); };
+$("#pill").onclick = () => { if ($("#pill").classList.contains("amber")) $("#folderBtn").click(); };
+$("#forget").onclick = async () => { await idb("del", "dir"); clearInterval(timer); dir = null; resumeName = ""; readyStatus(); };
+async function restoreFolder() {
+  const h = await idb("get", "dir").catch(() => null);
+  if (!h) return;
+  if (await h.queryPermission({mode:permMode()}) === "granted") return startWatching(h);
+  resumeName = h.name; readyStatus();
+}
+
+// ---------- manual input ----------
+$("#pickBtn").onclick = () => { const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.onchange = () => i.files[0] && scanBlob(i.files[0], i.files[0].name); i.click(); };
+const drop = $("#drop");
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) scanBlob(f, f.name); };
+document.addEventListener("paste", e => { const it = [...e.clipboardData.items].find(i => i.type.startsWith("image/")); if (it) scanBlob(it.getAsFile(), "pasted image"); });
+
+// ---------- search tab ----------
+// Searches the game data loaded for the current Game mode, so prices and quests always match that mode.
+const escH = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;"}[c]));
+const MODE_NAMES = {regular:"PvP: persistent wipe", "pvp-season":"PvP: seasonal", pve:"PvE"};
+const ago = iso => { if (!iso) return "unknown"; const h = (Date.now() - Date.parse(iso)) / 36e5; return h < 1 ? "under an hour ago" : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} days ago`; };
+const rub = n => n ? "₽" + Math.round(n).toLocaleString() : "—";
+function doSearch() {
+  if (!idx) return;
+  $("#smode").textContent = "Showing " + (MODE_NAMES[cfg.mode] || cfg.mode) + " data";
+  const q = $("#sq").value.trim().toLowerCase();
+  if (q.length < 2) { $("#sres").innerHTML = `<p class="muted">Type at least 2 letters. Searches items, item labels, quests and hideout stations.</p>`; return; }
+  const score = (name, short) => { const n = name.toLowerCase(), sh = (short || "").toLowerCase();
+    return sh === q || n === q ? 0 : n.startsWith(q) || sh.startsWith(q) ? 1 : n.includes(" " + q) ? 2 : n.includes(q) || sh.includes(q) ? 3 : 9; };
+  const hits = [];
+  for (const it of idx.items.values()) { const sc = score(it.name, it.shortName); if (sc < 9) hits.push({sc, kind:"item", id:it.id, name:it.name, sub:it.shortName, icon:it.icon}); }
+  for (const t of idx.tasks.values()) { const sc = score(t.name, ""); if (sc < 9) hits.push({sc, kind:"quest", id:t.id, name:t.name, sub:t.trader.name}); }
+  for (const st of idx.stations.values()) { const sc = score(st.name, "hideout"); if (sc < 9) hits.push({sc, kind:"station", id:st.id, name:st.name, sub:`Hideout · built ${builtLevel(st.id)}/${Math.max(0, ...st.levels.map(l => l.level))}`}); }
+  hits.sort((a, b) => a.sc - b.sc || a.name.length - b.name.length);
+  $("#sres").innerHTML = hits.length ? hits.slice(0, 40).map(h => `<div class="sr" data-kind="${h.kind}" data-id="${h.id}">` +
+    (h.kind === "item" ? (h.icon ? `<img class="ic" src="${escH(h.icon)}" alt="" loading="lazy">` : `<span class="ic"></span>`) : h.kind === "quest" ? `<span class="chip q">Quest</span>` : `<span class="chip h">Hideout</span>`) +
+    `<span>${escH(h.name)}</span><span class="k">${escH(h.sub)}</span></div>`).join("") + (hits.length > 40 ? `<p class="muted">${hits.length - 40} more, type more to narrow it down.</p>` : "")
+    : `<p class="muted">Nothing found for "${escH(q)}".</p>`;
+}
+function showItem(id) {
+  const it = idx.items.get(id); if (!it) return;
+  const lv = +cfg.level || 1, need = Math.max(idx.flea.minLevel || 0, it.fleaLvl || 0);
+  const needs = (idx.needs.get(id) || []).filter(n => !CURRENCY.has(id));
+  const isDone = n => n.kind === "hideout" ? builtLevel(n.key) >= n.level : done.has(n.key);
+  const statRows = Object.entries(it.stats || {}).map(([k, v]) => `<tr><td class="muted">${escH(k.replace(/([A-Z])/g, " $1").toLowerCase())}</td><td>${escH(typeof v === "number" ? +v.toFixed(3) : v)}</td></tr>`).join("");
+  $("#sdet").innerHTML = `<div class="det"><div class="hero">${it.img ? `<img src="${escH(it.img)}" alt="">` : ""}<div>
+    <h2>${escH(it.name)}</h2><div class="muted">Label "${escH(it.shortName)}" · ${it.w}×${it.h} (${it.slots} slot${it.slots > 1 ? "s" : ""})${it.kg != null ? ` · ${it.kg} kg` : ""}${it.types?.length ? " · " + escH(it.types.join(", ")) : ""}</div>
+    <p style="font-size:13px">${escH(it.desc)}</p>
+    ${it.wiki ? `<a href="${escH(it.wiki)}" target="_blank">Wiki</a> · ` : ""}${it.page ? `<a href="${escH(it.page)}" target="_blank">tarkov.dev</a>` : ""}${(it.wiki || it.page) ? linkHint() : ""}</div></div>
+    <h4>Flea market (${escH(MODE_NAMES[cfg.mode] || cfg.mode)})</h4>
+    ${it.flea || it.low ? `<table>
+      <tr><td class="muted">24h average</td><td>${rub(it.flea)}</td></tr>
+      <tr><td class="muted">Lowest listing (at last update)</td><td>${rub(it.low)}</td></tr>
+      <tr><td class="muted">24h low – high</td><td>${rub(it.low24)} – ${rub(it.high24)}</td></tr>
+      <tr><td class="muted">Change over 48h</td><td>${it.chg != null ? (it.chg > 0 ? "+" : "") + it.chg + "%" : "—"}</td></tr>
+      <tr><td class="muted">Listings</td><td>${it.offers || 0}${(it.offers || 0) < 5 ? " (too few to trust the price)" : ""}</td></tr>
+      <tr><td class="muted">Prices last updated</td><td>${ago(it.scan)}</td></tr>
+      <tr><td class="muted">Can be listed from</td><td>level ${need}${lv >= need ? " (you can)" : ` (you're level ${lv})`}</td></tr></table>`
+      : `<p class="muted">No flea price: flea-banned or never listed.</p>`}
+    <h4>Traders pay</h4>
+    ${it.traders?.length ? `<table>${it.traders.map(t => `<tr><td>${escH(t.n)}</td><td>${rub(t.p)}</td></tr>`).join("")}</table>` : `<p class="muted">No trader buys it.</p>`}
+    <h4>Needed for</h4>
+    ${needs.length ? needs.sort((a, b) => KORD[a.kind] - KORD[b.kind]).map(n => `<div class="need ${n.kind}" style="${isDone(n) ? "opacity:.45;text-decoration:line-through" : ""}"><span>${n.kind === "hideout" ? "" : `<span class="lnk" data-q="${n.key}">`}${needLabel(n, escH, false)}${n.kind === "hideout" ? "" : "</span>"}</span><span>${needAmt(n)}</span></div>`).join("")
+      : `<p class="muted">Not needed for any quest or hideout upgrade in this mode.</p>`}
+    ${statRows ? `<h4>Stats</h4><table>${statRows}</table>` : ""}</div>`;
+}
+function showQuest(id) {
+  const t = idx.tasks.get(id); if (!t) return;
+  const {lvl, unk} = questOrder(), d = done.has(id);
+  const reqs = (t.req || []).map(r => idx.tasks.get(r)).filter(Boolean);
+  $("#sdet").innerHTML = `<div class="det"><div class="hero">${t.img ? `<img src="${escH(t.img)}" alt="">` : ""}<div>
+    <h2>${escH(t.name)}</h2><div class="muted">${escH(t.trader.name)}${t.map ? " · " + escH(t.map) : ""}${t.faction !== "Any" ? " · " + escH(t.faction) + " only" : ""}${t.kappaRequired ? " · ★ needed for Kappa" : ""}${t.lk ? " · needed for Lightkeeper" : ""}</div>
+    <p style="font-size:13px">Minimum level ${t.minPlayerLevel || 1} · unlocks around level ${lvl.get(id) || 1}${unk.get(id) ? " (also needs hidden story progress)" : ""} · ${t.exp.toLocaleString()} XP</p>
+    <button id="qdone">${d ? "✔ Done (click to undo)" : "Mark as done"}</button>
+    ${t.wiki ? ` <a href="${escH(t.wiki)}" target="_blank">Wiki</a>${linkHint()}` : ""}</div></div>
+    ${reqs.length ? `<h4>Finish first</h4>${reqs.map(r => `<div><span class="lnk" data-q="${r.id}">${escH(r.name)}</span> <span class="muted">(${escH(r.trader.name)})</span>${done.has(r.id) ? " ✔" : ""}</div>`).join("")}` : ""}
+    <h4>Objectives</h4>${(t.steps || []).map(o => `<div class="need"><span>${escH(o.text)}${o.optional ? ' <span class="muted">(optional)</span>' : ""}</span><span>${o.count > 1 ? "×" + o.count : ""}</span></div>`).join("") || '<p class="muted">None listed.</p>'}
+    <h4>Rewards</h4>
+    ${(t.rewards?.items || []).map(r => { const it = idx.items.get(r.id); return `<div class="need"><span>${it ? `<span class="lnk" data-i="${r.id}">${escH(it.name)}</span>` : escH(r.id)}</span><span>×${r.count.toLocaleString()}</span></div>`; }).join("")}
+    ${(t.rewards?.standing || []).map(r => `<div class="need"><span>${escH(r.n)} standing</span><span>${r.v > 0 ? "+" : ""}${r.v}</span></div>`).join("")}
+    </div>`;
+  $("#qdone").onclick = () => { done.has(id) ? done.delete(id) : done.add(id); saveProg(); fillQuests(); showQuest(id); };
+}
+$("#sq").addEventListener("input", () => { $("#sres").hidden = false; $("#sback").hidden = true; $("#sdet").innerHTML = "";
+  history.replaceState({tab:"search", q:$("#sq").value}, ""); doSearch(); });
+$("#sback").onclick = () => history.back();
+// ✕ inside the search box (or Esc) clears it and goes back to an empty results list
+const syncClear = () => { $("#sclear").hidden = !$("#sq").value; };
+function clearSearch() { $("#sq").value = ""; $("#sq").dispatchEvent(new Event("input")); $("#sq").focus(); }
+$("#sclear").onclick = clearSearch;
+$("#sq").addEventListener("input", syncClear);
+$("#sq").addEventListener("keydown", e => { if (e.key === "Escape" && $("#sq").value) { e.preventDefault(); clearSearch(); } });
+$("#sres").onclick = e => { const r = e.target.closest(".sr"); if (!r) return; go({tab:"search", q:$("#sq").value, kind:r.dataset.kind, id:r.dataset.id}); };
+$("#sdet").onclick = e => { const l = e.target.closest(".lnk"); if (!l || l.classList.contains("tocr")) return;
+  const st = l.dataset.q ? {kind:"quest", id:l.dataset.q} : l.dataset.h ? {kind:"station", id:l.dataset.h} : l.dataset.i ? {kind:"item", id:l.dataset.i} : null;
+  if (st) go({tab:"search", q:$("#sq").value, ...st}); };
+
+// Item names in scan results link to the Search tab. Labels shared by several items search for the label.
+const goLink = (ids, text, esc) => `<span class="golink" data-i="${ids[0]}" data-s="${esc(ids.length > 1 ? idx.items.get(ids[0]).shortName : idx.items.get(ids[0]).name)}" title="Show details">${esc(text)}</span>`;
+function openInSearch(id, text) { go({tab:"search", q:text, kind:"item", id}); }
+$("#results").addEventListener("click", e => {
+  const l = e.target.closest(".golink"); if (!l) return;
+  e.preventDefault(); e.stopPropagation();
+  if (l.dataset.q) go({tab:"search", q:idx.tasks.get(l.dataset.q)?.name || "", kind:"quest", id:l.dataset.q});
+  else if (l.dataset.h) go({tab:"search", q:idx.stations.get(l.dataset.h)?.name || "", kind:"station", id:l.dataset.h});
+  else openInSearch(l.dataset.i, l.dataset.s);
+}, true);
+
+const hrs = sec => sec >= 86400 ? `${+(sec / 86400).toFixed(1)} day${sec === 86400 ? "" : "s"}` : sec >= 3600 ? `${+(sec / 3600).toFixed(1)} h` : sec ? `${Math.round(sec / 60)} min` : "instant";
+let stView = {id:null, tab:"up", lv:0, q:""};
+function showStation(id, tab, lv) {
+  if (stView.id !== id) stView = {id, tab:"up", lv:0, q:""};
+  if (tab) stView.tab = tab; if (lv !== undefined) stView.lv = lv;
+  const st = idx.stations.get(id); if (!st) return;
+  const b = builtLevel(id), mx = Math.max(0, ...st.levels.map(l => l.level)), fl = editionFloor(id);
+  const lvls = [...st.levels].sort((a, c) => a.level - c.level).map(l => {
+    const state = l.level <= b ? "built" : l.level === b + 1 ? "next" : "later";
+    const items = l.itemRequirements.filter(r => !CURRENCY.has(r.item.id)), money = l.itemRequirements.filter(r => CURRENCY.has(r.item.id));
+    return `<div class="det" style="margin-top:8px;${state === "built" ? "opacity:.55" : state === "next" ? "outline:1px solid var(--hide)" : ""}">
+      <b>Level ${l.level}</b> <span class="muted">· ${state === "built" ? "built ✔" : state === "next" ? "next to build" : "later"} · build time ${hrs(l.time)}</span>
+      ${(() => { const n = (idx.craftsBy.get(id) || []).filter(c => c.lv === l.level).length; return n ? ` <span class="lnk tocr" data-lv="${l.level}" style="font-size:12.5px">Unlocks ${n} craft${n > 1 ? "s" : ""} →</span>` : ""; })()}
+      <button class="hsetb" data-h="${id}" data-l="${l.level}" style="float:right;font-size:12px;padding:2px 8px">${state === "built" ? "Unbuild to here" : "Mark built"}</button>
+      ${l.desc ? `<p class="muted" style="font-size:12.5px;margin:6px 0">${escH(l.desc)}</p>` : ""}
+      ${items.length ? `<h4>Items</h4>${items.map(r => { const it = idx.items.get(r.item.id); const fir = isFir(r.attributes);
+        return `<div class="need" style="align-items:center"><span style="display:flex;gap:6px;align-items:center">${it ? icon([it.id]) : ""}${it ? `<span class="lnk" data-i="${it.id}">${escH(it.name)}</span>` : escH(r.item.id)}</span><span>×${r.count}${fir ? '<span class="fir">FIR</span>' : ""}</span></div>`; }).join("")}` : ""}
+      ${money.length ? `<div class="need"><span>Money</span><span>${money.map(r => r.count.toLocaleString() + " " + escH(idx.items.get(r.item.id)?.shortName || "")).join(", ")}</span></div>` : ""}
+      ${l.needStations.length || l.needTraders.length || l.needSkills.length ? `<h4>Also requires</h4>` : ""}
+      ${l.needStations.map(r => { const o = idx.stations.get(r.id); return `<div class="need"><span>${o ? `<span class="lnk" data-h="${r.id}">${escH(o.name)}</span>` : "Station"} level ${r.level}</span><span>${builtLevel(r.id) >= r.level ? "✔" : ""}</span></div>`; }).join("")}
+      ${l.needTraders.map(r => `<div class="need"><span>${escH(r.n)} loyalty level ${r.v}</span></div>`).join("")}
+      ${l.needSkills.map(r => `<div class="need"><span>${escH(r.n)} skill level ${r.v}</span></div>`).join("")}
+      ${l.bonuses.length ? `<h4>Gives</h4>${l.bonuses.map(x => `<div class="need muted"><span>${escH(x.n)}${x.skill ? " (" + escH(x.skill) + ")" : ""}</span><span>${x.v != null ? (x.v > 0 ? "+" : "") + x.v : ""}</span></div>`).join("")}` : ""}
+    </div>`; }).join("");
+  const crafts = idx.craftsBy.get(id) || [];
+  $("#sdet").innerHTML = `<div class="det"><div class="hero">${st.img ? `<img src="${escH(st.img)}" alt="">` : ""}<div>
+    <h2>${escH(st.name)}</h2><div class="muted">Hideout station · you've built level ${b} of ${mx}${fl ? ` (your edition starts it at ${fl})` : ""}</div>
+    <p style="font-size:13px">Items for levels you've built no longer show up in your scans. Use the buttons to update your progress.</p></div></div>
+    <div class="sub"><button data-st="up" class="${stView.tab === "up" ? "on" : ""}">Upgrades</button>${crafts.length ? `<button data-st="cr" class="${stView.tab === "cr" ? "on" : ""}">Crafts (${crafts.length})</button>` : ""}</div></div>
+    ${stView.tab === "cr" && crafts.length ? craftsView(st, crafts, b) : lvls}`;
+  if (stView.tab === "cr") { const f = $("#crq"); if (f) { f.value = stView.q; f.oninput = () => { stView.q = f.value; drawCrafts(); }; } }
+}
+// Crafts list for a station: level buttons + filter box, one compact card per recipe.
+function craftsView(st, crafts, b) {
+  const levels = [...new Set(crafts.map(c => c.lv))].sort((x, y) => x - y);
+  return `<div class="row" style="margin:6px 0"><button class="crlv${stView.lv ? "" : " on"}" data-lv="0">All</button>${levels.map(l =>
+    `<button class="crlv${stView.lv === l ? " on" : ""}" data-lv="${l}">Lvl ${l}${l > b ? " 🔒" : ""} (${crafts.filter(c => c.lv === l).length})</button>`).join("")}
+    <input type="text" id="crq" placeholder="filter recipes…" style="flex:1;min-width:120px"></div><div id="crlist">${craftCards(st, crafts, b)}</div>`;
+}
+function craftCards(st, crafts, b) {
+  const q = stView.q.trim().toLowerCase(), nm = id => idx.items.get(id)?.name || "?";
+  const list = crafts.filter(c => (!stView.lv || c.lv === stView.lv) &&
+    (!q || nm(c.out.id).toLowerCase().includes(q) || c.ins.some(i => nm(i.id).toLowerCase().includes(q))))
+    .sort((x, y) => x.lv - y.lv || nm(x.out.id).localeCompare(nm(y.out.id)));
+  if (!list.length) return `<p class="muted">No recipes match.</p>`;
+  return list.map(c => {
+    const qt = c.quest && idx.tasks.get(c.quest), lockLv = c.lv > b, lockQ = qt && !done.has(c.quest);
+    const why = [lockLv ? `needs ${escH(st.name)} level ${c.lv}` : "", lockQ ? `needs quest <span class="lnk" data-q="${qt.id}">${escH(qt.name)}</span>` : "", c.eds.length ? "edition-only: " + escH(c.eds.join(", ")) : ""].filter(Boolean).join(" · ");
+    return `<div class="rc${lockLv || lockQ ? " locked" : ""}"><div class="o">${icon([c.out.id])}<span class="lnk" data-i="${c.out.id}">${escH(nm(c.out.id))}</span> ×${c.out.count}
+      <span class="muted" style="font-weight:400;margin-left:auto">Lvl ${c.lv} · ⏱ ${hrs(c.time)}</span></div>
+      <div class="ins">${c.ins.map(i => `<span class="in">${icon([i.id])}<span class="lnk" data-i="${i.id}">${escH(nm(i.id))}</span> ×${i.count}${i.tool ? ' <span class="muted">(tool, kept)</span>' : ""}</span>`).join("")}</div>
+      ${why ? `<div class="muted" style="font-size:12px;margin-top:3px">${lockLv || lockQ ? "🔒 " : ""}${why}</div>` : ""}</div>`; }).join("");
+}
+function drawCrafts() { const st = idx.stations.get(stView.id); const l = $("#crlist"); if (st && l) l.innerHTML = craftCards(st, idx.craftsBy.get(st.id) || [], builtLevel(st.id)); }
+$("#sdet").addEventListener("click", e => {
+  const t = e.target.closest("[data-st]"); if (t) { showStation(stView.id, t.dataset.st); return; }
+  const l = e.target.closest(".crlv"); if (l) { showStation(stView.id, "cr", +l.dataset.lv); return; }
+  const g = e.target.closest(".tocr"); if (g) { showStation(stView.id, "cr", +g.dataset.lv); }
+});
+$("#sdet").addEventListener("click", e => {
+  const bt = e.target.closest(".hsetb"); if (!bt) return;
+  const id = bt.dataset.h, L = +bt.dataset.l, cur = builtLevel(id);
+  prog.built[id] = Math.max(editionFloor(id), cur >= L ? L - 1 : L); saveProg(); fillHideout(); doSearch(); showStation(id);
+  if (lastRender) render(...lastRender);
+});
+function openStationInSearch(id) { go({tab:"search", q:idx.stations.get(id).name, kind:"station", id}); }
+
+// ---------- quests / hideout ----------
+// Effective unlock level: a quest's own minimum level, raised by any quest earlier in its chain.
+// Depth: how many quests come before it in its longest chain. Together they approximate the order you'll get them.
+function questOrder() {
+  if (idx._order) return idx._order;
+  const lvl = new Map(), dep = new Map(), unk = new Map(), visiting = new Set();
+  const walk = id => {
+    if (lvl.has(id)) return; const t = idx.tasks.get(id); if (!t || visiting.has(id)) { lvl.set(id, 0); dep.set(id, 0); unk.set(id, false); return; }
+    visiting.add(id); let L = t.minPlayerLevel || 1, D = 0, U = t.story > 0;
+    for (const r of t.req || []) { walk(r); L = Math.max(L, lvl.get(r) || 0); D = Math.max(D, (dep.get(r) || 0) + 1); U = U || unk.get(r); }
+    visiting.delete(id); lvl.set(id, L); dep.set(id, D); unk.set(id, !!U);
+  };
+  for (const id of idx.tasks.keys()) walk(id);
+  return idx._order = {lvl, dep, unk};
+}
+const BANDS = [[1, "Early game (levels 1–14)"], [15, "Mid game (levels 15–29)"], [30, "Late game (level 30+)"], [999, "Unlocked through story progress (exact order not in the data · sorted by minimum level, then chain position)"], [1000, "Reputation repair: only appear if your Fence reputation goes negative (their items aren't flagged in scans)"]];
+function fillQuests() {
+  if (!idx) return;
+  const s = $("#qsearch").value.toLowerCase(), hide = $("#hideDone").checked, prog = true, {lvl, dep, unk} = questOrder();
+  const key = t => t.repair ? 1000 : unk.get(t.id) ? 999 : lvl.get(t.id);
+  // Order = when you're likely to do it: unlock level, then position in its quest chain, then story progress needed.
+  // (Name is only a last tie-break so the list doesn't shuffle between refreshes.)
+  const list = [...idx.tasks.values()].sort((a, b) => key(a) - key(b) || lvl.get(a.id) - lvl.get(b.id) ||
+    dep.get(a.id) - dep.get(b.id) || (a.story || 0) - (b.story || 0) || a.name.localeCompare(b.name));
+  const rows = []; let band = -1;
+  for (const q of list) {
+    const d = done.has(q.id), L = q.repair ? 1000 : unk.get(q.id) ? 999 : lvl.get(q.id);
+    if ((d && hide) || (s && !q.name.toLowerCase().includes(s) && !q.trader.name.toLowerCase().includes(s))) continue;
+    if (prog) { const bi = BANDS.findLastIndex(([min]) => L >= min); if (bi !== band) { band = bi; rows.push(`<tr class="band"><td colspan="4">${BANDS[Math.max(0, bi)][1]}</td></tr>`); } }
+    rows.push(`<tr class="q${d ? " done" : ""}" data-id="${q.id}"><td>${q.name.replace(/</g, "&lt;")}${q.kappaRequired ? " ★" : ""}</td><td>${q.trader.name}</td><td>${L === 1000 ? "" : L === 999 ? (lvl.get(q.id) > 1 ? lvl.get(q.id) + "+" : "?") : L || ""}</td><td>${d ? "✔" : ""}</td></tr>`);
+  }
+  $("#qbody").innerHTML = rows.join("");
+}
+$("#qbody").onclick = e => { const tr = e.target.closest("tr.q"); if (!tr) return; const id = tr.dataset.id; done.has(id) ? done.delete(id) : done.add(id); saveProg(); fillQuests(); };
+$("#qsearch").oninput = fillQuests; $("#hideDone").onchange = fillQuests;
+
+function fillHideout() {
+  const rows = [...idx.stations.values()].sort((a, b) => a.name.localeCompare(b.name)).map(s => {
+    const mx = Math.max(0, ...s.levels.map(l => l.level)), b = builtLevel(s.id), fl = editionFloor(s.id);
+    return `<tr><td><span class="golink" data-h="${s.id}" title="Show details">${s.name}</span>${fl ? ` <span class="muted" style="font-size:12px">(starts at ${fl} with your edition)</span>` : ""}</td><td><button class="step" data-id="${s.id}" data-d="-1">−</button> <b style="display:inline-block;width:20px;text-align:center">${b}</b> <button class="step" data-id="${s.id}" data-d="1">+</button></td><td>${mx}</td></tr>`;
+  });
+  $("#hbody").innerHTML = rows.join("");
+}
+$("#hbody").onclick = e => {
+  const n = e.target.closest(".golink"); if (n) { openStationInSearch(n.dataset.h); return; }
+  const b = e.target.closest("button"); if (!b) return;
+  const s = idx.stations.get(b.dataset.id), mx = Math.max(0, ...s.levels.map(l => l.level));
+  prog.built[s.id] = Math.min(mx, Math.max(editionFloor(s.id), builtLevel(s.id) + +b.dataset.d)); saveProg(); fillHideout();
+};
+
+// ---------- settings ----------
+// Screenshot-key reminder: built from checkboxes and a list, so the user never has to press the real shortcut here.
+const HK_KEYS = ["PrtScn", "End", "Home", "Insert", "Delete", "PgUp", "PgDn", "Pause", "ScrollLock",
+  ..."F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12".split(" "), ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split(""), "\\", "[", "]", ";", "'", ",", ".", "/", "`", "-", "="];
+const hkKey = $("#hkkey"); hkKey.innerHTML = HK_KEYS.map(k => `<option>${k}</option>`).join("");
+function hkLoad() {
+  const parts = cfg.hotkey.split("+"), key = parts.pop();
+  document.querySelectorAll(".hkmod").forEach(c => c.checked = parts.includes(c.value));
+  hkKey.value = HK_KEYS.includes(key) ? key : "PrtScn"; $("#hkshow").textContent = cfg.hotkey;
+}
+function hkSave() {
+  cfg.hotkey = [...document.querySelectorAll(".hkmod:checked")].map(c => c.value).concat(hkKey.value).join("+");
+  $("#hkshow").textContent = cfg.hotkey; cfg.keySet = true; saveCfg(); readyStatus();
+}
+document.querySelectorAll(".hkmod").forEach(c => c.onchange = hkSave); hkKey.onchange = hkSave; hkLoad();
+$("#keep").value = cfg.keep;
+$("#keep").onchange = async e => {
+  const v = e.target.value;
+  if (v !== "0" && dir) {
+    const ok = await dir.requestPermission({mode:"readwrite"}).catch(() => "denied");
+    if (ok !== "granted") { e.target.value = cfg.keep; alert("Cleanup needs permission to change files in the screenshot folder, so it stays off."); return; }
+  }
+  cfg.keep = v; saveCfg(); cleanup();
+};
+if (!cfg.smartMig) { if (cfg.passes === "2") cfg.passes = "smart"; cfg.smartMig = 1; saveCfg(); }
+if (!cfg.threshMig) { if (cfg.thresh === "175") cfg.thresh = "auto"; cfg.threshMig = 1; saveCfg(); }   // the old default becomes Auto   // one-time move to the new Smart reading
+for (const k of ["mode", "passes", "thresh", "scale"]) { const el = $("#" + k); el.value = cfg[k]; el.onchange = () => { cfg[k] = el.value; saveCfg(); if (k === "mode") loadData(); }; }
+applyZoom();
+showPicState();
+{ const on = new URLSearchParams(location.search).get("eff") === "1", el = $("#effState");
+  el.textContent = on ? "ON this session" : "OFF this session"; el.className = "chip";
+  el.style.cssText = on ? "border:1px solid #8d929c;color:#e8eaee;background:transparent" : "border:1px dashed var(--line);color:var(--dim);background:transparent"; }
+if (cfg.webLinks === "browser") cfg.webLinks = "tab"; $("#webLinks").value = cfg.webLinks; $("#webLinks").onchange = e => { cfg.webLinks = e.target.value === "browser" ? "tab" : e.target.value; saveCfg(); };
+// Web links (Wiki, tarkov.dev):
+//  "here": every link gets its own window, placed and sized like this app's window (each new one nudged a little
+//          down-right so they don't hide each other), so several wikis can be open at once on this monitor.
+//  "tab":  a new tab in Edge's normal browser window (whichever one was used last).
+let webCount = 0, webLast = 0;
+const linkHint = () => cfg.webLinks === "here" ? `<span class="muted" style="font-size:12px;margin-left:10px" title="Links normally open in their own window on this monitor (Settings → Wiki / tarkov.dev links)">· hold Ctrl when clicking to open in a Microsoft Edge tab instead</span>` : "";
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest('a[target="_blank"]');
+  if (!a || !/^https?:/.test(a.href) || e.ctrlKey || e.shiftKey || e.button) return;
+  e.preventDefault();
+  if (cfg.webLinks !== "here") { window.open(a.href, "_blank"); return; }
+  if (Date.now() - webLast > 10 * 60e3) webCount = 0;          // start back at the app's spot after a quiet spell
+  webLast = Date.now();
+  const off = (webCount++ % 6) * 28;
+  const X = window.screenX + off, Y = window.screenY + off, W = window.outerWidth, H = window.outerHeight;
+  // open blank first (still ours, so it can be moved/resized to match exactly), then load the page
+  const w = window.open("about:blank", "", `popup,left=${X},top=${Y},width=${W},height=${H}`);
+  if (!w) { window.open(a.href, "_blank"); return; }
+  try { w.moveTo(X, Y); w.resizeTo(W, H); } catch {}
+  w.location.href = a.href;
+  try { w.focus(); } catch {}
+});
+$("#wide").value = cfg.wide; $("#wide").onchange = e => { cfg.wide = e.target.value; saveCfg(); if (lastRender) render(...lastRender); };
+$("#zoom").value = cfg.zoom; $("#zoom").onchange = e => { cfg.zoom = e.target.value; saveCfg(); applyZoom(); if (lastRender) render(...lastRender); };
+$("#layout").value = cfg.layout2; $("#layout").onchange = e => { cfg.layout2 = e.target.value; saveCfg(); if (lastRender) render(...lastRender); };
+$("#showOther").checked = cfg.showOther; $("#showOther").onchange = e => { cfg.showOther = e.target.checked; saveCfg(); if (lastRender) render(...lastRender); };
+$("#level").value = cfg.level; $("#valueBasis").value = cfg.valueBasis; $("#showBoth").checked = cfg.showBoth;
+const valueChanged = () => { saveCfg(); fleaInfo(); if (lastRender) render(...lastRender); };
+$("#level").onchange = e => { cfg.level = String(Math.max(1, Math.min(79, +e.target.value || 1))); e.target.value = cfg.level; valueChanged(); };
+$("#valueBasis").onchange = e => { cfg.valueBasis = e.target.value; valueChanged(); };
+$("#showBoth").onchange = e => { cfg.showBoth = e.target.checked; valueChanged(); };
+function fleaInfo() {
+  if (!idx) return; const f = idx.flea, lv = +cfg.level || 1;
+  $("#fleaInfo").textContent = !f.enabled ? "The flea market is off in this game mode." : lv >= f.minLevel ? `Flea market open to you (opens at level ${f.minLevel} in this mode; some items need a higher level).` : `Flea market opens at level ${f.minLevel} in this mode, so trader prices are used until then.`;
+}
+$("#edition").value = cfg.edition; $("#edition").onchange = e => { cfg.edition = e.target.value; saveCfg(); if (idx) fillHideout(); if (lastRender) render(...lastRender); };
+$("#skipBars").checked = cfg.skipBars; $("#skipBars").onchange = e => { cfg.skipBars = e.target.checked; saveCfg(); };
+$("#sortBy").value = cfg.sortBy; $("#sortBy").onchange = e => { cfg.sortBy = e.target.value; saveCfg(); if (lastRender) render(...lastRender); };
+$("#refresh").onclick = () => loadData(true);
+
+const cropImg = $("#cropImg"), cropRect = $("#cropRect"), cropWrap = $("#cropWrap");
+function showCropPreview() {
+  if (!lastBitmap) { $("#cropInfo").textContent = "Take one screenshot first, then come back here."; return; }
+  const c = document.createElement("canvas"), k = Math.min(1, 900 / lastBitmap.width);
+  c.width = lastBitmap.width * k; c.height = lastBitmap.height * k;
+  c.getContext("2d").drawImage(lastBitmap, 0, 0, c.width, c.height);
+  cropImg.src = c.toDataURL("image/jpeg", .7); cropWrap.hidden = false;
+  $("#cropInfo").textContent = cfg.crop ? "Scanning only the highlighted area." : "Scanning the whole image.";
+  drawCrop();
+}
+function drawCrop() {
+  const c = cfg.crop; cropRect.hidden = !c; if (!c) return;
+  Object.assign(cropRect.style, {left:c.x * 100 + "%", top:c.y * 100 + "%", width:c.w * 100 + "%", height:c.h * 100 + "%"});
+}
+let dragStart = null;
+cropWrap.onmousedown = e => { const r = cropImg.getBoundingClientRect(); dragStart = {x:(e.clientX - r.left) / r.width, y:(e.clientY - r.top) / r.height}; e.preventDefault(); };
+window.addEventListener("mousemove", e => {
+  if (!dragStart) return;
+  const r = cropImg.getBoundingClientRect(), cl = v => Math.min(1, Math.max(0, v));
+  const x = cl((e.clientX - r.left) / r.width), y = cl((e.clientY - r.top) / r.height);
+  cfg.crop = {x:Math.min(x, dragStart.x), y:Math.min(y, dragStart.y), w:Math.abs(x - dragStart.x), h:Math.abs(y - dragStart.y)}; drawCrop();
+});
+window.addEventListener("mouseup", () => { if (!dragStart) return; dragStart = null; if (cfg.crop && (cfg.crop.w < .05 || cfg.crop.h < .05)) cfg.crop = null; saveCfg(); showCropPreview(); });
+$("#cropReset").onclick = () => { cfg.crop = null; saveCfg(); drawCrop(); showCropPreview(); };
+
+// ---------- first-run setup checklist ----------
+// Shown until the user finishes or skips it; Settings can bring it back.
+function setupSteps() {
+  return [
+    {ok:!!cfg.sawSettings, tx:"Open Settings and pick your game mode, edition and player level", btn:"Open Settings", act:() => go({tab:"settings"})},
+    {ok:!!cfg.keySet, tx:"Set your screenshot key in Xbox Game Bar, and enter the same key in Settings as a reminder", btn:"How to", act:() => { go({tab:"settings"}); setTimeout(() => $("#settings .box").scrollIntoView({behavior:"smooth"}), 50); }},
+    {ok:!!dir, tx:"Choose the folder your screenshots are saved to (Game Bar: Videos\\Captures)", btn:"Choose folder", act:() => $("#folderBtn").click()},
+  ];
+}
+function drawSetup() {
+  const box = $("#setup"); if (!box) return;
+  const steps = setupSteps(), all = steps.every(x => x.ok);
+  if (cfg.setupHidden || (all && cfg.setupAuto !== false)) { box.hidden = true; if (all) cfg.setupHidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = `<h3>Get started</h3>` + steps.map((x, i) => `<div class="st${x.ok ? " ok" : ""}"><span class="ck">${x.ok ? "✔" : i + 1}</span><span class="tx">${x.tx}</span>${x.btn && !x.ok ? `<button data-step="${i}">${x.btn}</button>` : ""}</div>`).join("") +
+    `<div style="text-align:right;margin-top:4px"><button id="setupSkip" style="font-size:12.5px;padding:3px 10px">Skip setup</button></div>`;
+  box.querySelectorAll("[data-step]").forEach(b => b.onclick = () => steps[+b.dataset.step].act());
+  $("#setupSkip").onclick = () => { cfg.setupHidden = true; saveCfg(); drawSetup(); };
+}
+
+// ---------- UI helpers ----------
+// Status pill colour: green watching, amber needs the user (folder/permission), red data problem, blue busy.
+function setStatus(t, tone) {
+  $("#status").textContent = t;
+  tone = tone || (/^Watching/.test(t) ? "green" : /^Couldn't/.test(t) ? "red" : /^(Choose|Resume|Click)/.test(t) ? "amber" : "blue");
+  $("#pill").className = "pill " + tone;
+}
+const setSub = t => { $("#sub").textContent = t; $("#sub").title = t.startsWith("Last scan") && timing ? "Time per step: " + timing : ""; };
+function readyStatus() {
+  if (!idx) return;
+  setStatus(dir ? `Watching "${dir.name}" · press ${cfg.hotkey} in game` : resumeName ? `Click to resume watching "${resumeName}"` : "Choose your screenshot folder to start (📁)");
+  drawSetup();
+}
+// ---------- page history (mouse back/forward buttons, Alt+Left/Right) ----------
+// Each state: {tab, q, kind, id}. kind+id = a details page in Search; without them Search shows the results list.
+function setTab(tab) {
+  document.querySelectorAll("nav button, section").forEach(x => x.classList.remove("on"));
+  document.querySelector(`nav button[data-tab="${tab}"]`).classList.add("on"); $("#" + tab).classList.add("on");
+  if (tab === "settings") { showCropPreview(); if (!PICS) { picsTry = 0; ensurePics(); } if (!cfg.sawSettings) { cfg.sawSettings = true; saveCfg(); drawSetup(); } }
+}
+function applyState(st) {
+  st = st || {tab:"scan"}; setTab(st.tab);
+  if (st.tab !== "search") return;
+  if (st.q !== undefined) $("#sq").value = st.q; syncClear();
+  const detail = !!(st.kind && idx);
+  $("#sres").hidden = detail; $("#sback").hidden = !detail;
+  if (detail) { ({item:showItem, quest:showQuest, station:showStation})[st.kind](st.id); window.scrollTo({top:0}); }
+  else { $("#sdet").innerHTML = ""; doSearch(); }
+}
+function go(st) { history.pushState(st, ""); applyState(st); }
+history.replaceState({tab:"scan"}, "");
+window.addEventListener("popstate", e => applyState(e.state));
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => { if (!b.classList.contains("on")) go({tab:b.dataset.tab, q:$("#sq").value}); });
+
+$("#appVer").textContent = APP_VERSION;
+$("#results").innerHTML = emptyMsg() + keyBar();
+if (cfg.hotkey && cfg.hotkey !== "Win+Alt+PrtScn" && !cfg.keySet) { cfg.keySet = true; saveCfg(); }   // set before the checklist existed
+drawSetup();
+loadData().then(restoreFolder);
+getWorker().catch(e => setSub("Text reader failed to load: " + e.message));
+</script>
+</body>
+</html>
