@@ -50,6 +50,10 @@ Some items share the same label in game (M62 ammo in 7.62x51 or .300 Blackout, l
 
 Because the `.bat` files are downloaded from the internet, Windows may show "Windows protected your PC" the first time. Click **More info > Run anyway**, or right-click the zip before extracting, choose **Properties** and tick **Unblock**. You can read every launcher in a text editor first; they're only a few lines each.
 
+## License
+
+[MIT](LICENSE). Free to use, share and modify.
+
 ## Credits
 
 - Item, quest, hideout and price data: [tarkov.dev](https://tarkov.dev)
