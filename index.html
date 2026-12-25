@@ -177,6 +177,10 @@ details.ci .need{font-size:12.5px;padding-left:4px}
   <div class="row"><label><input type="checkbox" id="showOther"> Also list items that aren't needed, with their value</label></div>
   <div class="box"><h4>Item value</h4>
     <div class="row"><label>Your player level</label><input type="number" id="level" min="1" max="79" style="width:80px"><span class="muted" id="fleaInfo"></span></div>
+    <div id="seasonBox" hidden>
+      <div class="row" id="seasonFleaRow"><label>Seasonal flea market</label><select id="seasonFlea"><option value="closed">Closed (use trader prices)</option><option value="open">Open</option></select><span class="muted">switch to Open once the community has unlocked it in game</span></div>
+      <div class="row" id="seasonNoFleaRow"><label><input type="checkbox" id="seasonNoFlea"> I took the No Flea Market modifier</label><span class="muted">always uses trader prices</span></div>
+    </div>
     <div class="row"><label>Value shown</label><select id="valueBasis"><option value="auto">Best price you can actually get (recommended)</option><option value="trader">Trader sell price only</option><option value="flea">Flea price only</option></select></div>
     <div class="row"><label><input type="checkbox" id="showBoth"> Show the other price too, in grey</label></div>
     <p class="muted" style="margin:0">Flea prices are only trusted with 5+ recent listings, and only if your level lets you list that item. If the 24h average is over 3× the lowest listing, the lowest listing is used. Hover a value to see both prices and why one was picked.</p>
@@ -212,15 +216,25 @@ details.ci .need{font-size:12.5px;padding-left:4px}
 <script>
 "use strict";
 const JSON_API = "https://json.tarkov.dev";
-const APP_VERSION = "1.17.0";
+const APP_VERSION = "1.19.0";
 const DATA_VERSION = 14;
 const LANG = "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int";
 const CACHE_MS = 6 * 3600e3;
+// Flea market rules of the current season, used only in the "PvP: seasonal" game mode. Edit these when a season
+// starts, moves or changes its rules. PvP and PvE never look at them.
+const SEASON = {
+  n: 2,                            // season number; raising it also resets the season's switches in Settings
+  start: "2026-12-26T00:00:00Z",   // flea prices last updated before this belong to an older season and are ignored
+  fleaStartsClosed: true,          // closed until the community opens it (Settings has the closed/open switch)
+  itemLevelLimits: false,          // false: ignore the level each item normally needs before it can be listed
+  minPlayerLevel: null,            // level needed to use the flea; null: whatever tarkov.dev reports for the season
+  noFleaModifier: true,            // the season has an optional "No Flea Market" modifier
+};
 const $ = s => document.querySelector(s);
 // ---------- storage ----------
 const ls = (k, d) => { try { return JSON.parse(localStorage.getItem("ts_" + k)) ?? d } catch { return d } };
 const lsSet = (k, v) => localStorage.setItem("ts_" + k, JSON.stringify(v));
-const cfg = Object.assign({mode:"regular", passes:"smart", thresh:"auto", scale:"auto", keep:"0", hotkey:"Win+Alt+PrtScn", showOther:true, sortBy:"priority", skipBars:true, layout2:"compact", edition:"standard", level:"1", valueBasis:"auto", showBoth:true, layout:"auto", wide:"auto", zoom:"100", webLinks:"here", crop:null}, ls("cfg", {}));
+const cfg = Object.assign({mode:"regular", passes:"smart", thresh:"auto", scale:"auto", keep:"0", hotkey:"Win+Alt+PrtScn", showOther:true, sortBy:"priority", skipBars:true, layout2:"compact", edition:"standard", level:"1", valueBasis:"auto", showBoth:true, seasonFleaOpen:0, seasonNoFlea:0, layout:"auto", wide:"auto", zoom:"100", webLinks:"here", crop:null}, ls("cfg", {}));
 const prog = ls("progress", {done:[], built:{}});
 const done = new Set(prog.done);
 const saveCfg = () => lsSet("cfg", cfg);
@@ -251,12 +265,12 @@ const isCaps = s => /[A-Z]/.test(s) && !/[a-z]/.test(s);
 
 async function loadData(force) {
   setStatus("Loading game data…");
-  const key = `json_v${DATA_VERSION}_${cfg.mode}`;   // bump DATA_VERSION whenever fetchGameData changes what it keeps
+  const mode = cfg.mode, key = `json_v${DATA_VERSION}_${mode}`;   // bump DATA_VERSION whenever fetchGameData changes what it keeps
   let cached = await idb("get", key).catch(() => null), msg;
   if (cached && !force && Date.now() - cached.ts < CACHE_MS) msg = "Game data loaded from cache";
   else {
     try {
-      cached = {ts:Date.now(), data:await fetchGameData(cfg.mode)};
+      cached = {ts:Date.now(), data:await fetchGameData(mode)};
       await idb("put", key, cached);
       msg = "Game data updated from tarkov.dev";
     } catch (e) {
@@ -265,6 +279,7 @@ async function loadData(force) {
     }
   }
   idx = buildIndex(cached.data);
+  idx.season = mode === "pvp-season" ? seasonState(cached.data.items) : null;
   setSub(`${msg} · ${idx.items.size} items, ${idx.tasks.size} quests`);
   readyStatus(); fillQuests(); fillHideout(); fleaInfo(); applyState(history.state);
 }
@@ -576,12 +591,14 @@ async function getWorker() {
 }
 
 let busy = false, lastBitmap = null, timing = "";
+// A believable Tarkov grid: cells between about half and 1.6x the normal size for this screen height.
+const plausible = (grid, sh) => !!grid && grid.py / sh > 0.027 && grid.py / sh < 0.095;
 let lastScan = null;   // the last screenshot, so "scan it anyway" can redo it
 async function scanBlob(blob, label, anyway = false) {
   lastScan = {blob, label};
   if (!idx) { setSub("Game data isn't loaded yet" + (loadError ? ` (${loadError})` : "") + ". Retrying…"); loadData(true); return; }
   if (busy) return; busy = true;
-  const t0 = performance.now(); let grid = null;
+  const t0 = performance.now(); let grid = null, read = [], tip = null;
   try {
     setStatus("Reading screenshot…");
     const bmp = await createImageBitmap(blob);
@@ -590,9 +607,10 @@ async function scanBlob(blob, label, anyway = false) {
     const sx = Math.round(c.x * bmp.width), sy = Math.round(c.y * bmp.height);
     const sw = Math.round(c.w * bmp.width), sh = Math.round(c.h * bmp.height);
     { const c1 = document.createElement("canvas"); c1.width = sw; c1.height = sh; const g1 = c1.getContext("2d", {willReadFrequently:true});
-      g1.drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh); grid = measureGrid(g1.getImageData(0, 0, sw, sh)); }
-    // A believable Tarkov grid: cells between about half and 1.6x the normal size for this screen height.
-    const plaus = grid && grid.py / sh > 0.027 && grid.py / sh < 0.095;
+      g1.drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh); const grey = greyOf(g1.getImageData(0, 0, sw, sh)); grid = measureGrid(grey, sw, sh);
+      if (plausible(grid, sh) && await loadLabelFont()) read = (await readLabels(grey, sw, sh, grid)).filter(r => r.ok);
+      if (read.length >= 5) tip = findTooltip(grey, sw, sh, grid); }
+    const tf = performance.now(), plaus = plausible(grid, sh);
     const cellY = plaus ? grid.py : 63 * sh / 1080, cellX = plaus && Math.abs(grid.px / grid.py - 1) > 0.15 ? grid.px : cellY;
     // Small cells (smaller than 4K-sized, 126 px) are enlarged 2x (tested: exactly 2x reads better than in-between sizes);
     // stretched screens (wide cells) are un-stretched so letters have their normal shape.
@@ -614,21 +632,39 @@ async function scanBlob(blob, label, anyway = false) {
         if (b > 0 && a < cv.height) g.fillRect(0, Math.max(0, a), cv.width, Math.min(cv.height, b) - Math.max(0, a)); };
       band(0, 0.05); band(0.885, 1);
     }
-    const src = g.getImageData(0, 0, cv.width, cv.height);
+    const full = g.getImageData(0, 0, cv.width, cv.height);
+    // Labels read by font are done: they (and the text printed on those items' pictures) are painted over, so the text
+    // reader only has the rest to look at. An item's hover tooltip (pure black box) stays readable.
+    const mine = read.map(r => ({...r, k:r.ids.join(","), corner:{right:Math.round(r.x * scaleX), top:Math.round(r.y * scale) + 1},
+      x0:Math.round((r.x - r.w - 0.03 * cellX) * scaleX), x1:Math.round((r.x - 0.015 * cellX) * scaleX), y0:Math.round((r.y + 0.05 * cellY) * scale), y1:Math.round((r.y + 0.19 * cellY) * scale)}));
+    let src = full;
+    if (mine.length) {
+      src = new ImageData(new Uint8ClampedArray(full.data), full.width, full.height); const d = src.data, W = src.width;
+      const fill = (x0, y0, x1, y1) => { x0 = Math.max(0, Math.round(x0)); x1 = Math.min(W, Math.round(x1)); for (let y = Math.max(0, Math.round(y0)); y < Math.min(src.height, y1); y++) for (let i = (y * W + x0) * 4, e = (y * W + x1) * 4; i < e; i += 4) d[i] = d[i+1] = d[i+2] = 12; };
+      for (const m of mine) { const cw = cellX * scaleX, ch = cellY * scale, X = m.corner.right, Y = m.corner.top; let black = 0;
+        for (let y = Math.round(Y + 0.25 * ch); y < Math.min(src.height, Y + ch); y += 3) { let run = 0; for (let x = Math.max(0, Math.round(X - 0.95 * cw)); x < X; x++) { if (d[(y*W+x)*4+1] < 3) run++; else run = 0; if (run > 0.5 * cw) { black++; break; } } }
+        fill(m.x0 - 0.02 * cw, Y + 2, X - 2, m.y1 + 0.03 * ch); if (black < 3) fill(X - 0.97 * cw, Y + 2, X - 2, Y + 0.97 * ch); }
+    }
     const w = await getWorker();
     // label text in lower-resolution screenshots has thinner, dimmer strokes, so it needs a lower cut-off
     // (tested: 1440p reads best at about 145, 4K at 175)
     // (thin-stroke mode cut-offs are on the filter's 0-255 stroke strength, not brightness)
     const base = lowres && cfg.thresh === "auto" ? 50 : cfg.thresh === "auto" ? 175 : +cfg.thresh, cuts = cfg.passes === "2" ? [base, base - 15] : [base];
     const hat = lowres && cfg.thresh === "auto" ? topHat(src).th : null;
+    const quick = mine.length >= 5;   // most labels are read already: no need to read the whole screen, only what's left at label spots
     const total = new Map(), seen = new Map(), tints = {calib:{}, labels:{}, passes:cuts.length};
-    let first = null;
-    for (const th of cuts) {
+    let first = quick ? {blocks:[]} : null;
+    if (tip) {
+      const z = Math.max(1, Math.round(2 * 126 / cellY) / 2), c2 = document.createElement("canvas"), w2 = tip.x1 - tip.x0, h2 = tip.y1 - tip.y0; c2.width = w2 * z * cellY / cellX; c2.height = h2 * z;
+      const g2 = c2.getContext("2d"); g2.imageSmoothingQuality = "high"; g2.filter = "invert(1)"; g2.drawImage(bmp, sx + tip.x0, sy + tip.y0, w2, h2, 0, 0, c2.width, c2.height);
+      const m = matchText((await w.recognize(c2, {}, {text:true})).data.text.replace(/\n+/g, " ")); if (m.hovered) total.hovered = m.hovered;
+    }
+    for (const th of quick ? [] : cuts) {
       const img = new ImageData(new Uint8ClampedArray(src.data), src.width, src.height), p = img.data;
       for (let i = 0; i < p.length; i += 4) { const v = (hat ? hat[i >> 2] : p[i] * 0.3 + p[i+1] * 0.59 + p[i+2] * 0.11) > th ? 0 : 255; p[i] = p[i+1] = p[i+2] = v; }
       g.putImageData(img, 0, 0);
       const r = await w.recognize(cv, {}, {text:true, blocks:true}); if (!first) first = r.data;
-      tintSamples(r.data, src, tints);
+      tintSamples(r.data, full, tints);
       const m = matchText(r.data.text); if (m.hovered) total.hovered = m.hovered;
       for (const [k, g] of m) { const t = total.get(k); seen.set(k, (seen.get(k) || 0) + 1); if (!t || t.n < g.n) total.set(k, g); }
     }
@@ -640,23 +676,28 @@ async function scanBlob(blob, label, anyway = false) {
     // a grid cell, so nearly all labels read there line up with the measured grid. Text that happens to match a label
     // elsewhere (a web page, the desktop, gameplay without the inventory open) doesn't.
     if (!anyway) {
-      const ls = labelSpots(first); let aligned = 0;
-      if (plaus) for (const p of ls) { const rel = (((p.x1 / scaleX - grid.ox) % grid.px) + grid.px) % grid.px / grid.px; if (rel > 0.86 || rel < 0.04) aligned++; }
+      const ls = labelSpots(first), ox = plaus ? grid.ox : 0; let aligned = 0;
+      if (plaus) for (const p of ls) { const rel = (((p.x1 / scaleX - ox) % grid.px) + grid.px) % grid.px / grid.px; if (rel > 0.86 || rel < 0.04) aligned++; }
       const share = ls.length ? aligned / ls.length : 0;
       // (a nearly empty container may show just one or two labels: those must all line up, on a clear grid)
-      const ok = plaus && ((aligned >= 2 && share >= 0.4 && (grid.vx >= 0.25 || share >= 0.7)) || (ls.length <= 2 && aligned >= 1 && aligned === ls.length && grid.vx >= 0.25));
+      const sure = mine.filter(m => m.text.length >= 3 || (m.text.length === 2 && m.n >= 0.95));
+      const ok = FONT ? sure.length >= 2 || (sure.length === 1 && sure[0].n >= 0.88) : plaus && ((aligned >= 2 && share >= 0.4 && (grid.vx >= 0.25 || share >= 0.7)) || (ls.length <= 2 && aligned >= 1 && aligned === ls.length && grid.vx >= 0.25));
       if (!ok) {
         const nt = new Map(); nt.notTarkov = true; render(nt, (performance.now() - t0) / 1000, label); return true;
       }
     }
-    const dups = [], explained = explainedRegions(first), spots = [], geo = cfg.passes !== "1" ? labelGeo(first, src) : null;
-    if (smart) await retryDoubtful(first, src, base - 15, w, total, seen, dups, explained, spots, lowres ? 1 : 2, geo, hat);
+    const dups = [], explained = explainedRegions(first), spots = [], geo = cfg.passes !== "1" || quick ? labelGeo(first, src, mine.length ? 0.13 * cellY * scale : 0) : null;
+    if (smart && !quick) await retryDoubtful(first, src, base - 15, w, total, seen, dups, explained, spots, lowres ? 1 : 2, geo, hat);
     const t2 = performance.now();
-    if (cfg.passes !== "1") { setStatus("Checking for hidden labels…"); await readHiddenLabels(geo, w, total, seen, dups, explained, spots); }
+    if (cfg.passes !== "1" || quick) { setStatus("Checking for hidden labels…"); await readHiddenLabels(geo, w, total, seen, dups, explained, spots); }
     const t3 = performance.now(), sec = v => (v / 1000).toFixed(1) + "s";
-    timing = `Reading ${sec(t1 - t0)}` + (smart ? ` · second look ${sec(t2 - t1)}` : "") + (cfg.passes !== "1" ? ` · hidden labels ${sec(t3 - t2)}` : "");
+    timing = (mine.length ? `Labels ${sec(tf - t0)} · other text ${sec(t1 - tf)}` : `Reading ${sec(t1 - t0)}`) + (smart ? ` · second look ${sec(t2 - t1)}` : "") + (cfg.passes !== "1" ? ` · hidden labels ${sec(t3 - t2)}` : "");
     // 2-letter labels ("BD", "PS") are easy to misread out of UI clutter, so they must show up in both passes.
     if (cuts.length > 1 || smart) for (const [k, g] of total) if (g.short && (seen.get(k) || 0) < 2) total.delete(k);
+    for (const m of mine) { const t = total.get(m.k); if (t) t.n++; else total.set(m.k, {ids:m.ids, n:1});
+      const c = chromaAt(full, m.x0, m.y0, m.x1, m.y1); if (!c) continue;
+      const to = m.ids.length === 1 ? tints.calib : tints.labels, k = m.ids.length === 1 ? tintClass(idx.items.get(m.ids[0]).bg) : m.k; (to[k] = to[k] || []).push(c); }
+    if (quick && total.hovered && ![...total.values()].some(g => g.ids.some(id => total.hovered.includes(id)))) total.set(total.hovered.join(","), {ids:total.hovered, n:1});
     resolveByTint(total, tints);
     // Hovering an item shows its full name in a tooltip: if that item is one of several sharing a label (and only
     // one such label was seen), it identifies it exactly — handy for colour variants like the M-2 sword or keys.
@@ -665,7 +706,7 @@ async function scanBlob(blob, label, anyway = false) {
       if (g.ids.length > 1 && hit.length && g.n === 1) { g.ids = hit; g.byHover = true; }
     }
     await ensurePics();
-    if (PICS) { setStatus("Comparing item pictures…"); await resolveByPicture(total, src, cellY * scale, labelSpots(first).concat(spots)); }
+    if (PICS) { setStatus("Comparing item pictures…"); await resolveByPicture(total, full, cellY * scale, mine.concat(labelSpots(first), spots)); }
     render(total, (performance.now() - t0) / 1000, label);
     return true;
   } catch (e) { setSub("Scan failed: " + e.message); return false; }
@@ -754,11 +795,11 @@ async function resolveByPicture(total, src, pitch, spots) {
     const mine = [];   // this label's places, each once (the same label can be found by more than one step)
     for (const p of spots) if (p.k === k && !mine.some(q => q.x0 < p.x1 && p.x0 < q.x1 && q.y0 < p.y1 && p.y0 < q.y1)) mine.push(p);
 
-    if (!mine.length) continue;
+    if (!mine.length || g.ids.some(id => !PICS[id])) continue;   // (a possible item without a picture can't be ruled out)
     const cands = (await Promise.all(g.ids.map(async id => ({id, img:await picOf(id), it:idx.items.get(id)})))).filter(c => c.img);
     const chosen = new Map();
     for (const sp of mine) {
-      const c0 = corner(sp), res = [];
+      const c0 = sp.corner || corner(sp), res = [];
       for (const c of cands) {
         const cw = c.it.width || 1, ch = c.it.height || 1;
         for (const dir of cw === ch ? [0, 1, -1] : [0, 1, -1]) {
@@ -823,6 +864,161 @@ function chromaAt(src, x0, y0, x1, y1) {
   const med = k => px.map(p => p[k]).sort((a, b) => a - b)[px.length >> 1], r = med(0), g = med(1), b = med(2), t = r + g + b;
   return t < 15 || t > 450 ? null : [r / t, g / t, b / t];   // too dark or too bright to tell a hue
 }
+// ---------- reading labels by the game's own font ----------
+// Item labels are always drawn with the same font, at the same place (top-right corner of the item's cell) and in a size
+// that follows the cell size. So instead of guessing letters, every label an item can have is drawn at this screenshot's
+// size and compared with what's next to each cell corner. That works down to letters a few pixels tall and on stretched
+// screens, where ordinary text reading fails. The font comes from tarkov.dev's picture generator (not part of this app;
+// downloaded once and kept). Without it, or for text it doesn't recognise, the ordinary text reader below does the work.
+const FONT_URL = "https://cdn.jsdelivr.net/npm/tarkov-dev-image-generator@2.6.0/fonts/";
+let FONT = null, fontTry = 0;
+async function loadLabelFont() {
+  if (FONT || Date.now() - fontTry < 60e3) return FONT; fontTry = Date.now();
+  try {
+    let c = await idb("get", "labelFont_2").catch(() => null);
+    if (!c) { const get = async (f, as) => { const r = await fetch(FONT_URL + f, {signal:AbortSignal.timeout(15000)}); if (!r.ok) throw new Error(f + ": " + r.status); return r[as](); };
+      const [font, bold, m] = await Promise.all([get("Bender.otf", "arrayBuffer"), get("Bender-Bold.otf", "arrayBuffer"), get("bender-grid-caption-metrics.json", "json")]); c = {font, bold, m}; idb("put", "labelFont_2", c).catch(() => {}); }
+    for (const [n, f] of [["TarkovLabel", c.font], ["TarkovBold", c.bold]]) { const ff = new FontFace(n, f); await ff.load(); document.fonts.add(ff); } FONT = {m:c.m};
+  } catch (e) { FONT = null; }
+  return FONT;
+}
+// places each letter like the game does: right-aligned, cut off when too wide for the item
+// (room for text measured on real screenshots: 55.7 wide still fits in one cell, "Half-mask"; 56.5 is cut, "B-25U RK-1")
+function layLabel(t, cells) {
+  const M = FONT.m, sc = 11 / M.pointSize, sp = (M.normalSpacingOffset - 4) * 0.11, ch = [...t], area = cells * 63 - 7 + 1e-4; let pen = 0, end = ch.length; const gl = [];
+  for (let i = 0; i < ch.length; i++) { const cp = ch[i].codePointAt(0), ad = M.advances[cp] ?? 28, ws = /\s/.test(ch[i]);
+    if (!ws && pen + ad * sc > area) { end = i; break; }   // (cut in the middle of a word: "Flash driv", "B-25U RK", "AN/PEQ-1")
+    const kn = (i + 1 < ch.length && M.kerning[cp + "," + ch[i+1].codePointAt(0)]?.[1]) || 0; gl.push([ch[i], pen, ws, pen += (ad + kn) * sc + sp]); }
+  const kept = gl.slice(0, end).filter(q => !q[2]); if (!kept.length) return null;
+  const lw = kept[kept.length - 1][3] - sp; return {gl:kept.map(q => [q[0], q[1] - lw]), w:lw, text:gl.slice(0, end).map(q => q[0]).join("").trim()};
+}
+let labelSet = null;   // every text a label can show -> items
+function labelTexts() {
+  if (labelSet?.idx === idx) return labelSet.list; const by = new Map();
+  for (const it of idx.items.values()) { const s = it.shortName.trim(); if (!s) continue; for (const c of new Set([it.w || 1, it.h || 1])) { const l = layLabel(s, c); if (!l) continue;
+    const k = l.text.replace(/[\u0400-\u04ff]/g, c => CYR[c] || c); let e = by.get(k); if (!e) by.set(k, e = {text:l.text, gl:l.gl, w:l.w, ids:new Set()}); e.ids.add(it.id); } }
+  const list = [...by.values()].map(e => ({...e, ids:[...e.ids]})); labelSet = {idx, list}; return list;
+}
+// worn gear and special slots show their label in the bold font, a bit bigger and further from the corner
+function boldTexts() {
+  const c = document.createElement("canvas").getContext("2d"), by = new Map(); c.font = "47px TarkovBold";
+  for (const e of labelTexts()) for (const id of e.ids) { const t = idx.items.get(id).shortName.trim(), k = t.replace(/[\u0400-\u04ff]/g, c => CYR[c] || c), o = by.get(k); if (o) { if (!o.ids.includes(id)) o.ids.push(id); continue; }
+    let pen = 0; const gl = []; for (const ch of t) { if (ch.trim()) gl.push([ch, pen]); pen += c.measureText(ch).width / 4 + 0.85; } const w = pen - 0.85; by.set(k, {text:t, gl:gl.map(q => [q[0], q[1] - w]), w, ids:[id]}); }
+  return [...by.values()];
+}
+const TPL = {key:"", list:null};
+// Draws every label at twice this screenshot's letter size. letterPixels() then turns one into a list of pixels at any half-pixel
+// position: how much letter (T) covers each pixel, and how much letter or black edge (M)
+function drawLabels(ux, uy, list, bold = false) {
+  ux *= 2; uy *= 2; const Hh = Math.ceil(15 * uy / 2) * 2, out = [], RW = 2048;
+  const cv = document.createElement("canvas"); cv.width = RW; cv.height = Hh * 40; const c = cv.getContext("2d", {willReadFrequently:true}); let slots = [], X = 0, Y = 0;
+  const flush = () => { if (!slots.length) return; const d = c.getImageData(0, 0, RW, Math.min(cv.height, Y + Hh)).data;
+    for (const s of slots) { const F = new Uint8Array(s.w * Hh), M = new Uint8Array(s.w * Hh); for (let y = 0, k = 0; y < Hh; y++) for (let x = 0, j = ((s.y + y) * RW + s.x) * 4; x < s.w; x++, j += 4, k++) { M[k] = d[j+3]; F[k] = d[j] * d[j+3] / 255; }
+      out.push({e:s.e, w:s.w, h:Hh, F, M, at:[]}); }
+    slots = []; X = Y = 0; c.clearRect(0, 0, RW, cv.height); };
+  c.lineJoin = "miter"; c.miterLimit = 3; c.textBaseline = "alphabetic"; c.font = bold ? "11.75px TarkovBold" : "11px TarkovLabel";
+  const base = bold ? 11.4 : 1 + FONT.m.ascentLine * 11 / FONT.m.pointSize - 0.5, in_ = bold ? 2.2 : 1;
+  for (const e of list) { const w = Math.ceil((e.w + 4) * ux / 2) * 2 + 2; if (X + w > RW) { X = 0; Y += Hh; } if (Y + Hh > cv.height) { Y -= Hh; flush(); }
+    c.save(); c.beginPath(); c.rect(X, Y, w, Hh); c.clip(); c.setTransform(ux, 0, 0, uy, X + w, Y); c.strokeStyle = "#000"; c.lineWidth = 1.6; for (const [ch, x] of e.gl) c.strokeText(ch, x - in_, base);
+    c.fillStyle = c.strokeStyle = "#fff"; c.lineWidth = 0.23; for (const [ch, x] of e.gl) { c.fillText(ch, x - in_, base); c.strokeText(ch, x - in_, base); } c.restore(); slots.push({e, x:X, y:Y, w}); X += w; }
+  flush(); return out;
+}
+function letterPixels(t, px, py) {   // px, py: 0 or 1 half pixel to the right / down
+  const i = py * 2 + px; if (t.at[i]) return t.at[i]; const {w, h, F, M} = t, off = [], T = [], Ms = []; let sm = 0;
+  const cw = (w >> 1) + 1, ch = (h >> 1) + 1; const f = new Float32Array(cw * ch), m = new Float32Array(cw * ch);
+  for (let y = -py, r = 0; y < h; y += 2, r++) for (let x = -px, k = r * cw; x < w; x += 2, k++) { let v = 0, e = 0; for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) { const X = x + b, Y = y + a; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; v += F[Y*w+X]; e += M[Y*w+X]; } f[k] = v / 1020; m[k] = e / 1020; }
+  for (let r = 0, k = 0; r < ch; r++) for (let c = 0; c < cw; c++, k++) { if (m[k] < 0.08) continue; const ww = m[k] * (f[k] > 0.15 ? 1 : 0.6); off.push(c - (w >> 1), r); T.push(f[k]); Ms.push(ww); sm += ww; }
+  const lim = 0.5, by = T.map((v, k) => k).sort((a, b) => (T[b] > lim) - (T[a] > lim) || a - b);
+  return t.at[i] = {off:Int16Array.from(by.flatMap(k => [off[2*k], off[2*k+1]])), T:Float32Array.from(by, k => T[k]), M:Float32Array.from(by, k => Ms[k]), sm, lit:T.filter(v => v > lim).length};
+}
+// top-right corners of item cells: a border line running left from here and one running down
+function findCorners(g, W, H, grid) {
+  const u = Math.min(grid.px, grid.py) / 63, d = Math.max(2, Math.round(u) + 1), N = W * H, hs = new Uint16Array(N), vs = new Uint16Array(N), T = 3;
+  for (let y = d; y < H - d; y++) { let r = 0; for (let x = 0, i = y * W; x < W; x++, i++) { if (g[i] > g[i-d*W] + T && g[i] > g[i+d*W] + T) r++; hs[i] = r; } }
+  for (let y = 1; y < H; y++) for (let x = d, i = y * W + d; x < W - d; x++, i++) vs[i] = vs[i-W] + (g[i] > g[i-d] + T && g[i] > g[i+d] + T ? 1 : 0);
+  const lx = Math.round(grid.px * 0.85), ly = Math.round(grid.py * 0.85), ls = Math.round(grid.py * 0.21), sk = Math.round(2 * u), c = [], low = [];
+  for (let y = d; y < H - ls - sk; y++) for (let x = lx + sk; x < W - d; x++) { const i = y * W + x, h = hs[i-sk] - hs[i-sk-lx]; if (h < 0.5 * lx) continue;
+    const v0 = vs[(y+sk)*W+x], v = (vs[Math.min(H - 1, y + sk + ly)*W+x] - v0) / ly;
+    if (v >= 0.5) c.push({x, y, s:h / lx + v});
+    else if (h > 0.8 * lx && vs[(y+sk+ls)*W+x] - v0 > 0.45 * ls) low.push({x, y, s:h / lx + v}); }
+  const kept = [], rx = grid.px * 0.3, ry = grid.py * 0.2, add = q => { if (!kept.some(k => Math.abs(k.x - q.x) < rx && Math.abs(k.y - q.y) < ry)) kept.push(q); };
+  c.sort((a, b) => b.s - a.s).forEach(add);
+  // a row cut off at the bottom of the stash shows just the start of the line down: only counted below all other corners of a column
+  const cols = new Set(kept.flatMap(k => [k.x - 1, k.x, k.x + 1])); low.filter(q => cols.has(q.x) && !kept.some(k => k.y > q.y && Math.abs(k.x - q.x) < 2)).sort((a, b) => b.s - a.s).forEach(add);
+  return kept;
+}
+// halves big screenshots (4K) until letters are about 1080p-sized: reads as well and much faster
+function shrinkGrey(g, W, H, f) { if (f < 2) return {g, W, H}; const w = W / f | 0, h = H / f | 0, o = new Uint8Array(w * h), n = f * f;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let t = 0; for (let a = 0; a < f; a++) for (let b = 0, i = (y * f + a) * W + x * f; b < f; b++) t += g[i + b]; o[y * w + x] = t / n; } return {g:o, W:w, H:h}; }
+// The box with an item's full name that shows while hovering: pure black, with a clear black margin above and below the text
+function findTooltip(g, W, H, grid) {
+  const ux = grid.px / 63, uy = grid.py / 63, minW = 60 * ux, minH = Math.max(3, 6 * uy), bands = []; let open = [];
+  for (let y = 0; y < H; y++) { const now = [];
+    for (let x = 0, i = y * W, x0 = -1; x <= W; x++, i++) { if (x < W && g[i] <= 4) { if (x0 < 0) x0 = x; } else { if (x0 >= 0 && x - x0 >= minW && x - x0 < 700 * ux) now.push({x0, x1:x - 1}); x0 = -1; } }
+    const next = []; for (const r of now) { const o = open.find(o => Math.abs(o.x0 - r.x0) < 3 && Math.abs(o.x1 - r.x1) < 3); next.push(o ? {...o, y1:y} : {...r, y0:y, y1:y}); }
+    for (const o of open) if (!next.some(n => n.y0 === o.y0 && n.x0 === o.x0) && o.y1 - o.y0 + 1 >= minH) bands.push(o); open = next; }
+  for (const a of bands) for (const b of bands) { const gap = b.y0 - a.y1; if (gap < 6 * uy || gap > 60 * uy || Math.abs(a.x0 - b.x0) > 3 || Math.abs(a.x1 - b.x1) > 3) continue;
+    let n = 0, lit = 0; for (let y = a.y1; y < b.y0; y++) for (let x = a.x0; x <= a.x1; x++) { n++; if (g[y*W+x] > 110) lit++; }
+    if (lit > 0.03 * n && lit < 0.4 * n) return {x0:a.x0, x1:a.x1, y0:a.y0, y1:b.y1}; }
+  return null;
+}
+async function readLabels(g0, W0, H0, grid0) {
+  const f = Math.max(1, Math.round(Math.min(grid0.px, grid0.py) / 63 * 0.8)), {g, W, H} = shrinkGrey(g0, W0, H0, f), grid = {px:grid0.px / f, py:grid0.py / f};
+  const ux = grid.px / 63, uy = grid.py / 63, key = ux.toFixed(2) + "," + uy.toFixed(2);
+  // all labels, and their different endings (last two letters)
+  const makeSet = async bold => { const by = new Map(); for (const t of drawLabels(ux, uy, bold ? boldTexts() : labelTexts(), bold)) { const tail = t.e.gl.slice(-2), k = tail.map(q => q[0] + q[1].toFixed(1)).join("|"); let r = by.get(k); if (!r) by.set(k, r = {gl:tail, w:-tail[0][1], all:[]}); r.all.push(t); }
+    const tails = drawLabels(ux, uy, [...by.values()], bold); await new Promise(r => setTimeout(r)); return tails; };
+  if (TPL.key !== key || TPL.idx !== idx) Object.assign(TPL, {key, idx, tails:await makeSet(false), bold:null});
+  // corners with nothing letter-like next to them are skipped
+  let corners = findCorners(g, W, H, grid);
+  for (const c of corners) { let hi = 0, lo = 255; const x0 = Math.max(0, Math.round(c.x - 9 * ux)), y1 = Math.min(H - 1, Math.round(c.y + 11 * uy)); for (let y = Math.round(c.y + 3 * uy); y <= y1; y++) for (let x = x0; x < c.x - ux; x++) { const v = g[y*W+x]; if (v > hi) hi = v; if (v < lo) lo = v; } c.hi = hi; c.lo = lo; }
+  corners = corners.filter(c => c.hi > 85 && c.lo < 60 && c.hi - c.lo > 60);
+  if (!corners.length) return [];
+  // label brightness in this screenshot (normally 190; different with brightness or colour filters)
+  const his = corners.map(c => c.hi).sort((a, b) => a - b), mid = his[his.length >> 1], lv = mid > 135 && mid < 225 ? 190 : Math.max(100, Math.min(250, mid)); let L = lv, A2 = 10 / (L * L);
+  const sc = (tt, x0, y0, hx, hy) => { const {off, T, M, lit} = letterPixels(tt, hx & 1, hy & 1); let s = 0; x0 += hx >> 1; y0 += hy >> 1;
+    for (let k = 0, j = 0, n = T.length; k < n; k++, j += 2) { const X = x0 + off[j], Y = y0 + off[j+1]; if (k === lit && s < 0) return -999;   // (the letters themselves come first: if they aren't there, no need to look at the rest)
+      if (X < 0 || X >= W || Y >= H) { s -= M[k]; continue; } const e = g[Y*W+X] - T[k] * L; s += M[k] * (1 - e * e * A2); if (s < -12) return -999; } return s; };
+  const ncc = (tt, x0, y0, hx, hy) => { const {off, T} = letterPixels(tt, hx & 1, hy & 1); x0 += hx >> 1; y0 += hy >> 1; let n = 0, a = 0, b = 0, aa = 0, bb = 0, ab = 0; for (let k = 0, j = 0; k < T.length; k++, j += 2) { const X = x0 + off[j], Y = y0 + off[j+1]; if (X < 0 || X >= W || Y >= H) continue; const v = g[Y*W+X], f = T[k]; n++; a += v; b += f; aa += v*v; bb += f*f; ab += v*f; } return (ab - a*b/n) / Math.sqrt((aa - a*a/n) * (bb - b*b/n) + 1e-6); };
+  const near = (q, c) => { for (let go = 0; go < 2; go++) { const X = q.dx, Y = q.dy; for (let dy = Y - 1; dy <= Y + 1; dy++) for (let dx = X - 1; dx <= X + 1; dx++) { if (dx === X && dy === Y) continue; const s = sc(q.t, c.x, c.y, dx, dy); if (s > q.s) { q.s = s; q.dx = dx; q.dy = dy; } } if (q.dx === X && q.dy === Y) break; } };
+  // the last two letters first (a few hundred different endings), then only the labels with a fitting ending
+  const tryAt = (c, spots, set = TPL.tails) => {
+    let tails = []; for (const t of set) { const q = {t, s:-1e9}; for (const [dx, dy] of spots) { const s = sc(t, c.x, c.y, dx, dy); if (s > q.s) { q.s = s; q.dx = dx; q.dy = dy; } } if (q.s > 0) tails.push(q); }
+    if (!tails.length) return null; tails.sort((a, b) => b.s - a.s); const top = tails[0].s; tails = tails.filter((q, i) => i < 60 && q.s > top * 0.45);
+    let r = []; for (const q of tails) for (const t of q.t.e.all) r.push({t, dx:q.dx, dy:q.dy, s:sc(t, c.x, c.y, q.dx, q.dy)});
+    r.sort((a, b) => b.s - a.s); r = r.slice(0, 12); for (const q of r) near(q, c); r.sort((a, b) => b.s - a.s);
+    const a = r[0], b = r[1]; a.n = ncc(a.t, c.x, c.y, a.dx, a.dy); a.q = a.s / letterPixels(a.t, a.dx & 1, a.dy & 1).sm; a.ids = a.t.e.ids; if (b && a.s - b.s < 5) a.ids = [...new Set(a.ids.concat(b.t.e.ids))]; a.b = b; return a; };
+  // letters sit at the same distance from the cell corner everywhere, give or take a pixel: spots that worked are tried first
+  const all = []; for (let dy = -2; dy <= 2 * Math.ceil(uy); dy++) for (let dx = -2; dx <= 2 * Math.ceil(ux); dx++) all.push([dx, dy]);
+  const seen = new Map(), out = []; let t = performance.now(), full = 0, learned = 0;
+  for (const c of corners) {
+    L = c.hi < 0.8 * lv ? c.hi : lv; A2 = 10 / (L * L);   // (labels of locked items are dimmed)
+    const known = [...seen].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k]) => k.split(",").map(Number)); let a = known.length ? tryAt(c, known) : null;
+    if (!a || a.n < 0.85 || a.q < 0.5) { full++; const near1 = learned >= 8 ? all.filter(([x, y]) => [...seen.keys()].some(k => { const [X, Y] = k.split(",").map(Number); return Math.abs(X - x) < 2 && Math.abs(Y - y) < 2; })) : all;
+      const b = tryAt(c, near1); if (b && (!a || b.s > a.s)) a = b; }
+    const good = a => { if (!a) return false; const len = a.t.e.gl.length;
+      // (longer labels in a blurry, stretched-up picture fit less exactly, but then nothing else may come close)
+      if (len >= 4 && a.n >= 0.78 && a.q >= 0.22 && a.s >= 55 && a.s - (a.b?.s || 0) >= 20) return true;
+      if (a.n < 0.8 || a.q < 0.42 || a.s < 12) return false; if (len > 2) return true;
+      // short ones ("P", "DE") are easily part of something else: they must fit better and sit at the usual spot, and single letters must have nothing right before them
+      if (a.n < (len === 1 ? 0.92 : 0.85) || a.q < (len === 1 ? 0.65 : 0.5)) return false;
+      if (!a.bold && learned >= 5 && ![...seen.keys()].some(k => { const [X, Y] = k.split(",").map(Number); return Math.abs(X - a.dx) < 2 && Math.abs(Y - a.dy) < 2; })) return false;
+      if (len === 2) return true;
+      const x1 = Math.round(c.x + a.dx / 2 - (a.t.e.w + 2.6) * ux), x0 = Math.max(0, Math.round(x1 - 3.5 * ux)); let lit = 0;
+      for (let y = Math.round(c.y + 4 * uy); y < c.y + 10 * uy; y++) for (let x = x0; x < x1; x++) if (g[y*W+x] > 0.8 * L) lit++;
+      return lit < 3; }; let bold = false;
+    if (!good(a) && c.hi - c.lo > 90) { const b = tryAt(c, all.filter(([x, y]) => !(x & 1 || y & 1) && x <= 2 && y <= 2), TPL.bold ||= await makeSet(true)); if (b) b.bold = true; if (good(b)) { a = b; bold = true; } }
+    if (!a) continue; const ok = good(a);
+    if (ok && !bold && a.n > 0.85) { const k = a.dx + "," + a.dy; seen.set(k, (seen.get(k) || 0) + 1); learned++; }
+    out.push({x:c.x * f, y:c.y * f, ok, n:a.n, q:a.q, s:a.s, ids:a.ids, text:a.t.e.text, w:a.t.e.w * ux * f, second:a.b?.t.e.text, s2:a.b?.s});
+    if (performance.now() - t > 80) { await new Promise(r => setTimeout(r)); t = performance.now(); }   // let the page breathe
+  }
+  // a label can't sit inside another one: a short match within a longer label ("DE" in "GEN M3", "P" in "RPK-16") is part of it
+  const inside = q => out.some(o => o !== q && o.ok && o.s > q.s && Math.abs(o.y - q.y) < 6 * uy * f && q.x < o.x - 2 * ux * f && q.x > o.x - o.w - 4 * ux * f);
+  for (const q of out.filter(q => q.ok && inside(q))) q.ok = false;
+  out.info = {tails:TPL.tails.length, all:all.length, spots:seen.size, corners:corners.length, full, lv}; return out;
+}
+
 // Second look at the doubtful parts of the first pass. A phrase (words close together on one line) is doubtful if
 // a word was read with low confidence, is only 1-2 letters, or couldn't be explained by any label ("i EY Bastion",
 // "Salvo TT"). Each doubtful phrase is cut out (with some room around it), the pieces are stacked into one small strip
@@ -944,26 +1140,28 @@ async function retryDoubtful(data, src, th, w, total, seen, dups, explained, spo
 // The item grid, measured from the screenshot itself (so any resolution, aspect ratio, stretched 4:3 or interface
 // scale works): cell borders are thin lines a little lighter than both sides, repeating every cell. The spacing that
 // repeats most strongly is the cell size; columns and rows are measured separately (stretched screens have wide cells).
-function measureGrid(img) {
-  const W = img.width, H = img.height, d = img.data, g = new Int16Array(W * H);
-  for (let i = 0; i < W * H; i++) g[i] = (d[i*4] * 77 + d[i*4+1] * 150 + d[i*4+2] * 29) >> 8;
-  const col = new Float64Array(W), row = new Float64Array(H);
-  for (let y = 2; y < H - 2; y++) for (let x = 2, i = y * W + 2; x < W - 2; x++, i++) { const c = g[i];
-    if (c > g[i - 2] + 6 && c > g[i + 2] + 6) col[x]++;
-    if (c > g[i - 2 * W] + 6 && c > g[i + 2 * W] + 6) row[y]++; }
-  const period = (p, maxL, harm, big) => { const n = p.length; let m = 0; for (const v of p) m += v; m /= n;
-    const q = p.map(v => v - m); let e = 0; for (const v of q) e += v * v; let best = {L:0, v:0};
-    const ac = new Float64Array(maxL + 2);
-    for (let L = 20; L <= maxL + 1; L++) { let s = 0; for (let i = 0; i + L < n; i++) s += q[i] * q[i + L]; ac[L] = s / (e + 1e-9); if (L >= 25 && L <= maxL && ac[L] > best.v) best = {L, v:ac[L]}; }
-    // (rows, where lines are faint, or columns giving a too-big cell) A grid also repeats every 2 or 3 cells; if a half or a third of the best spacing repeats nearly as strongly, that's the cell.
-    if (harm || best.L > big) for (const k of [3, 2]) { const L0 = Math.round(best.L / k); if (L0 < 25) continue;
-      let b = L0; for (const L of [L0 - 1, L0 + 1]) if (ac[L] > ac[b]) b = L;
-      if (ac[b] >= 0.6 * best.v) return {L:b, v:ac[b]}; }
-    return best; };
-  const phase = (p, L) => { let bo = 0, bv = -1; for (let o = 0; o < L; o++) { let s = 0; for (let i = o; i < p.length; i += L) s += p[i] + 0.5 * ((p[i-1] || 0) + (p[i+1] || 0)); if (s > bv) { bv = s; bo = o; } } return bo; };
-  const cx = period(col, Math.min(240, W / 3 | 0), false, 0.095 * H), cy = period(row, Math.min(240, H / 3 | 0), true);
-  const px = cx.L, py = cy.v > 0.25 && cy.L / px > 0.6 && cy.L / px < 1.7 ? cy.L : px;   // rows are often faint: then cells are square
-  return px ? {px, py, ox:phase(col, px), oy:phase(row, py), vx:cx.v, vy:cy.v} : null;
+function greyOf(img) { const N = img.width * img.height, d = img.data, g = new Uint8Array(N); for (let i = 0, j = 0; i < N; i++, j += 4) g[i] = (d[j] * 77 + d[j+1] * 150 + d[j+2] * 29) >> 8; return g; }
+function measureGrid(g, W, H) {
+  // only long straight thin lines count (item borders), so text and pictures don't disturb the measurement
+  const col = new Float64Array(W), row = new Float64Array(H), min = Math.max(14, Math.round(H / 72));
+  for (let x = 3; x < W - 3; x++) { let run = 0; for (let y = 0, i = x; y <= H; y++, i += W) { if (y < H && g[i] > Math.max(g[i-2], g[i-3]) + 5 && g[i] > Math.max(g[i+2], g[i+3]) + 5) run++; else { if (run >= min) col[x] += run; run = 0; } } }
+  for (let y = 3; y < H - 3; y++) { let run = 0; for (let x = 0, i = y * W; x <= W; x++, i++) { if (x < W && g[i] > Math.max(g[i-2*W], g[i-3*W]) + 5 && g[i] > Math.max(g[i+2*W], g[i+3*W]) + 5) run++; else { if (run >= min) row[y] += run; run = 0; } } }
+  const acf = (p, maxL) => { const n = p.length, q = new Float64Array(n); let m = 0, e = 0; for (const v of p) m += v; m /= n;
+    const cap = 6 * m + 1; for (let i = 0; i < n; i++) q[i] = Math.min(p[i], cap * 6); m = q.reduce((a, b) => a + b, 0) / n; for (let i = 0; i < n; i++) { q[i] -= m; e += q[i] * q[i]; }
+    // smear by a pixel, so spacings that aren't whole pixels still add up
+    const s = new Float64Array(n); for (let i = 1; i < n - 1; i++) s[i] = q[i] + 0.6 * (q[i-1] + q[i+1]);
+    const a = new Float64Array(maxL + 2); let e2 = 1e-9; for (const v of s) e2 += v * v; for (let L = 20; L < maxL + 2; L++) { let t = 0; for (let i = 0; i + L < n; i++) t += s[i] * s[i+L]; a[L] = t / e2; } return a; };
+  const peak = (a, lo, hi) => { let b = 0, v = 0; for (let L = Math.max(21, lo); L <= Math.min(a.length - 2, hi); L++) if (a[L] > v && a[L] >= a[L-1] && a[L] >= a[L+1]) { v = a[L]; b = L; } return {L:b, v}; };
+  const fine = (a, L) => { // the spacing to a fraction of a pixel, from its repeats
+    let est = L, k = 1; for (k = 2; k * est + 3 < a.length; k++) { const p = peak(a, Math.round(k * est) - 2, Math.round(k * est) + 2); if (p.v > 0.1) est = p.L / k; } return est; };
+  const lo = Math.floor(0.025 * H), hi = Math.ceil(0.13 * H), A = acf(col, Math.min(W >> 2, 900)), B = acf(row, Math.min(H >> 1, 900));
+  let cx = peak(A, lo, hi); if (!cx.L) return null;
+  for (const k of [4, 3, 2]) { const p = peak(A, Math.round(cx.L / k) - 2, Math.round(cx.L / k) + 2); if (p.L >= lo && p.v > 0.3 * cx.v) { cx = p; break; } }
+  let cy = peak(B, Math.round(cx.L * 0.66), Math.round(cx.L * 1.25)); const sq = peak(B, cx.L - 1, cx.L + 1);
+  if (sq.v >= 0.8 * cy.v) cy = sq;
+  const px = fine(A, cx.L), py = cy.v > 0.08 ? fine(B, cy.L) : px;
+  let ox = 0, bv = -1; for (let o = 0; o < px; o++) { let t = 0; for (let i = o; i < W; i += px) { const j = Math.round(i); t += col[j] + 0.5 * ((col[j-1] || 0) + (col[j+1] || 0)); } if (t > bv) { bv = t; ox = o; } }
+  return {px, py, ox, vx:cx.v, vy:cy.v};
 }
 // grey, and its "top-hat" (grey minus its 5x5 opening): only thin bright strokes, i.e. label letters and borders.
 // Kept for the scan in progress so the steps that need it compute it once.
@@ -987,12 +1185,12 @@ function topHat(src) {
 }
 // Where labels can be: every label sits right under an item's top border, a thin line a little lighter than both
 // sides. A "top-hat" filter (grey minus its 5x5 opening) keeps only thin bright strokes: label letters and borders.
-function labelGeo(data, src) {
+function labelGeo(data, src, known = 0) {
   const W = src.width, H = src.height, N = W * H, s = src.data;
   const words = (data?.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines.flatMap(l => l.words)));
   const hs = words.filter(x => csKey(x.text || "").length >= 3 && x.confidence > 80).map(x => x.bbox.y1 - x.bbox.y0).sort((a, b) => a - b);
-  if (hs.length < 3) return null;
-  const h = hs[hs.length >> 1];
+  if (hs.length < 3 && !known) return null;
+  const h = known ? Math.round(known) : hs[hs.length >> 1];
   const {th} = hatCache && hatCache.src === src ? hatCache : topHat(src);
 
   // a border line just above x0..x1: along most of it, or (loose) along a stretch at least 1.5 letters long,
@@ -1071,7 +1269,7 @@ async function readHiddenLabels(geo, w, total, seen, dups, explained, spots) {
       chroma += Math.max(s[o], s[o+1], s[o+2]) - Math.min(s[o], s[o+1], s[o+2]); n++; }
     if (n && chroma / n < 45) cands.push(q);
   }
-  if (!cands.length || cands.length > 40) return;
+  if (!cands.length || cands.length > (words.length ? 40 : 90)) return;
   const gap = 12, pad = 5, sw = Math.max(...cands.map(q => q.x1 - q.x0 + 1 + 2 * pad)) * 2 + 2 * gap;
   const sh = cands.reduce((t, q) => t + (q.y1 - q.y0 + 1 + 2 * pad) * 2 + gap, gap);
   const strip = document.createElement("canvas"); strip.width = sw; strip.height = sh;
@@ -1095,6 +1293,7 @@ async function readHiddenLabels(geo, w, total, seen, dups, explained, spots) {
     const m = new Map(); let txt = "";
     for (const l of rl) { const cy = (l.bbox.y0 + l.bbox.y1) / 2; if (cy < q.row[0] || cy > q.row[1]) continue;
       const ws = l.words.map(x => (x.text || "").trim()).filter(Boolean); txt += ws.join(" ") + " "; matchWords(ws, ws.length >= 6, m); }
+    if (!words.length) for (const [k, g] of m) if (g.short) m.delete(k);   // (after the font reader, 1-2 letters left over are noise)
     if (m.size) { for (const [k, g] of m) { const t = total.get(k); if (t) t.n += g.n; else total.set(k, {...g}); seen.set(k, 2); }
       if (m.size === 1) spots.push({k:[...m.keys()][0], x0:q.x0, y0:q.y0, x1:q.x1, y1:q.y1}); continue; }
     const letters = txt.split(/\s+/).map(csKey).filter(t => t.length >= 3 && /[A-Za-z]{2,}/.test(t));
@@ -1144,28 +1343,52 @@ function resolveByTint(total, tints) {
 // Price from tarkov.dev: 24h flea average, or the best trader price for flea-banned items. Colour tiers go by
 // value per inventory slot, like common loot-value tools: grey <10k, white <25k, lavender <50k, purple <100k, pink 100k+.
 const money = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(Math.round(n));
+// Season prices only count once tarkov.dev has seen the item on this season's flea market.
+const seasonFresh = it => Date.parse(it.scan) >= Date.parse(SEASON.start);
+// Checks this season's prices as a whole. Season 2 trades in euros and it isn't known yet whether tarkov.dev will
+// report those as roubles. Flea prices are normally about 5x what traders pay (median); euro numbers read as roubles
+// would be about 0.03x. So "euro" means: don't use them, they aren't roubles.
+function seasonState(items) {
+  const ratios = items.filter(it => (it.flea || it.low) && it.trader && seasonFresh(it)).map(it => (it.flea || it.low) / it.trader).sort((a, b) => a - b);
+  return {prices:ratios.length < 20 ? "few" : ratios[ratios.length >> 1] < 0.3 ? "euro" : "ok"};
+}
+const seasonFleaOpen = () => !SEASON.fleaStartsClosed || cfg.seasonFleaOpen === SEASON.n;
+// Why no flea price can be used in the seasonal mode at all ("" if they can, or in any other mode).
+function seasonBlock() {
+  if (!idx.season) return "";
+  return SEASON.noFleaModifier && cfg.seasonNoFlea === SEASON.n ? "you took the No Flea Market modifier"
+    : !seasonFleaOpen() ? "the seasonal flea market is closed; change it in Settings once it opens"
+    : idx.season.prices === "few" ? `tarkov.dev doesn't have enough Season ${SEASON.n} prices yet`
+    : idx.season.prices === "euro" ? "the new prices look like euros, which the app can't convert yet" : "";
+}
+// The flea price this player could use for an item, under the rules of the loaded game mode.
+//  v: price (0 if none or blocked)   block: why it can't be used at all   need: level needed to list it   why: note on the price
+function fleaPrice(it) {
+  const ssn = idx.season, minLevel = (ssn && SEASON.minPlayerLevel) ?? idx.flea.minLevel ?? 0;
+  const need = ssn && !SEASON.itemLevelLimits ? minLevel : Math.max(minLevel, it.fleaLvl || 0);
+  let v = it.flea || it.low || 0, why = "";
+  const block = seasonBlock() || (ssn && v && !seasonFresh(it) ? `its last price is from before Season ${SEASON.n}` : "");
+  if (block) return {v:0, block, need, why};
+  if (it.low && it.flea > 3 * it.low) { v = it.low; why = "24h average looks skewed, using lowest listing"; }
+  return {v, block, need, why};
+}
 // What an item is realistically worth to this player: trader price always works; flea only if open to them
 // (overall flea level and the item's own flea level), backed by enough listings, and not skewed by outliers.
 function priceInfo(it) {
-  const lv = +cfg.level || 1, need = Math.max(idx.flea.minLevel || 0, it.fleaLvl || 0);
-  let flea = it.flea || it.low || 0, why = "";
-  if (it.low && it.flea > 3 * it.low) { flea = it.low; why = "24h average looks skewed, using lowest listing"; }
-  const fleaOk = flea > 0 && idx.flea.enabled && lv >= need && (it.offers || 0) >= 5;
-  const fleaWhy = !flea ? "no flea price (flea-banned or never listed)" : !idx.flea.enabled ? "flea market disabled in this mode"
+  const lv = +cfg.level || 1, {v:flea, block, need, why} = fleaPrice(it);
+  const enabled = idx.flea.enabled || !!idx.season;   // in the seasonal mode the switch in Settings decides
+  const fleaOk = flea > 0 && enabled && lv >= need && (it.offers || 0) >= 5;
+  const fleaWhy = block ? block : !flea ? (idx.season ? "no listings seen yet" : "no flea price (flea-banned or never listed)") : !enabled ? "flea market disabled in this mode"
     : lv < need ? `you can't list it on the flea until level ${need}` : (it.offers || 0) < 5 ? `only ${it.offers || 0} recent listings, price unreliable` : why || "enough listings";
   const T = {v:it.trader || 0, src:"T"}, F = {v:flea, src:"F"};
   let main = cfg.valueBasis === "flea" ? (F.v ? F : T) : cfg.valueBasis === "trader" ? (T.v ? T : F) : (fleaOk && F.v > T.v ? F : T.v ? T : F);
   const other = main === F ? T : F;
-  return {main, other:other.v ? other : null, fleaOk, fleaWhy, it};
+  return {main, other:other.v ? other : null, fleaOk, fleaWhy, fleaBlocked:!!block, it};
 }
 // Highest of trader price and (outlier-corrected) flea price among the items sharing a label.
 function topPrice(ids) {
   let m = 0;
-  for (const id of ids) {
-    const it = idx.items.get(id); let flea = it.flea || it.low || 0;
-    if (it.low && it.flea > 3 * it.low) flea = it.low;
-    m = Math.max(m, it.trader || 0, flea);
-  }
+  for (const id of ids) { const it = idx.items.get(id); m = Math.max(m, it.trader || 0, fleaPrice(it).v); }
   return m;
 }
 // For a label shared by several items we can't know which one was seen, so value it by the cheapest
@@ -1198,7 +1421,7 @@ function valueChip(ids, esc) {
   const it = b.it, tier = b.per >= 1e5 ? 4 : b.per >= 5e4 ? 3 : b.per >= 2.5e4 ? 2 : b.per >= 1e4 ? 1 : 0;
   const tip = [`${b.name}`,
     `Trader: ${it.trader ? `₽${it.trader.toLocaleString()} from ${it.traderName}` : "no trader buys it"}`,
-    `Flea: ${it.flea || it.low ? `avg ₽${(it.flea || 0).toLocaleString()}, lowest ₽${(it.low || 0).toLocaleString()}, ${it.offers || 0} listings` : "none"} (${b.fleaWhy})`,
+    `Flea: ${!b.fleaBlocked && (it.flea || it.low) ? `avg ₽${(it.flea || 0).toLocaleString()}, lowest ₽${(it.low || 0).toLocaleString()}, ${it.offers || 0} listings` : b.fleaBlocked ? "not used" : "none"} (${b.fleaWhy})`,
     `Showing: ${b.main.src === "F" ? "flea" : "trader"}${b.slots > 1 ? ` · ${b.slots} slots = ₽${Math.round(b.per).toLocaleString()} per slot` : ""}`,
     ids.length > 1 ? "Highest of the items sharing this label" : ""].filter(Boolean).join("\n");
   return `<span class="chip v${tier}" title="${esc(tip)}">${b.main.src} ₽${money(b.v)}${b.slots > 1 ? `<span style="opacity:.7;font-weight:400"> ·${money(b.per)}/slot</span>` : ""}` +
@@ -1265,7 +1488,7 @@ function render(found, secs, label) {
   const per = g => valueOf(g.ids)?.per || 0;
   // Items with found-in-raid needs always come first (most FIR first), then the chosen order.
   const firOf = g => g.variants.flatMap(v => v.ns).filter(x => x.fir).reduce((s, x) => s + x.count, 0);
-  // FIR items: most expensive first (higher of trader or flea, ignoring whether you can use the flea yet).
+  // FIR items: most expensive first (higher of trader or flea, ignoring whether your level lets you use the flea yet).
   const isFir = g => firOf(g) > 0;
   needed.sort((a, b) => isFir(b) - isFir(a) || (isFir(a) ? topPrice(b.ids) - topPrice(a.ids) || firOf(b) - firOf(a) : 0) ||
     (cfg.sortBy === "value" ? per(b) - per(a) : prio(b) - prio(a)));
@@ -1500,16 +1723,17 @@ function doSearch() {
 }
 function showItem(id) {
   const it = idx.items.get(id); if (!it) return;
-  const lv = +cfg.level || 1, need = Math.max(idx.flea.minLevel || 0, it.fleaLvl || 0);
+  const lv = +cfg.level || 1, {need, block} = fleaPrice(it);
+  const types = (it.types || []).filter(t => !(idx.season && t === "noFlea"));   // the usual flea bans don't hold in the seasonal mode
   const needs = (idx.needs.get(id) || []).filter(n => !CURRENCY.has(id));
   const isDone = n => n.kind === "hideout" ? builtLevel(n.key) >= n.level : done.has(n.key);
   const statRows = Object.entries(it.stats || {}).map(([k, v]) => `<tr><td class="muted">${escH(k.replace(/([A-Z])/g, " $1").toLowerCase())}</td><td>${escH(typeof v === "number" ? +v.toFixed(3) : v)}</td></tr>`).join("");
   $("#sdet").innerHTML = `<div class="det"><div class="hero">${it.img ? `<img src="${escH(it.img)}" alt="">` : ""}<div>
-    <h2>${escH(it.name)}</h2><div class="muted">Label "${escH(it.shortName)}" · ${it.w}×${it.h} (${it.slots} slot${it.slots > 1 ? "s" : ""})${it.kg != null ? ` · ${it.kg} kg` : ""}${it.types?.length ? " · " + escH(it.types.join(", ")) : ""}</div>
+    <h2>${escH(it.name)}</h2><div class="muted">Label "${escH(it.shortName)}" · ${it.w}×${it.h} (${it.slots} slot${it.slots > 1 ? "s" : ""})${it.kg != null ? ` · ${it.kg} kg` : ""}${types.length ? " · " + escH(types.join(", ")) : ""}</div>
     <p style="font-size:13px">${escH(it.desc)}</p>
     ${it.wiki ? `<a href="${escH(it.wiki)}" target="_blank">Wiki</a> · ` : ""}${it.page ? `<a href="${escH(it.page)}" target="_blank">tarkov.dev</a>` : ""}${(it.wiki || it.page) ? linkHint() : ""}</div></div>
     <h4>Flea market (${escH(MODE_NAMES[cfg.mode] || cfg.mode)})</h4>
-    ${it.flea || it.low ? `<table>
+    ${block ? `<p class="muted">Not used: ${escH(block)}.</p>` : it.flea || it.low ? `<table>
       <tr><td class="muted">24h average</td><td>${rub(it.flea)}</td></tr>
       <tr><td class="muted">Lowest listing (at last update)</td><td>${rub(it.low)}</td></tr>
       <tr><td class="muted">24h low – high</td><td>${rub(it.low24)} – ${rub(it.high24)}</td></tr>
@@ -1517,7 +1741,7 @@ function showItem(id) {
       <tr><td class="muted">Listings</td><td>${it.offers || 0}${(it.offers || 0) < 5 ? " (too few to trust the price)" : ""}</td></tr>
       <tr><td class="muted">Prices last updated</td><td>${ago(it.scan)}</td></tr>
       <tr><td class="muted">Can be listed from</td><td>level ${need}${lv >= need ? " (you can)" : ` (you're level ${lv})`}</td></tr></table>`
-      : `<p class="muted">No flea price: flea-banned or never listed.</p>`}
+      : `<p class="muted">No flea price: ${idx.season ? "no listings seen yet" : "flea-banned or never listed"}.</p>`}
     <h4>Traders pay</h4>
     ${it.traders?.length ? `<table>${it.traders.map(t => `<tr><td>${escH(t.n)}</td><td>${rub(t.p)}</td></tr>`).join("")}</table>` : `<p class="muted">No trader buys it.</p>`}
     <h4>Needed for</h4>
@@ -1710,7 +1934,7 @@ $("#keep").onchange = async e => {
 };
 if (!cfg.smartMig) { if (cfg.passes === "2") cfg.passes = "smart"; cfg.smartMig = 1; saveCfg(); }
 if (!cfg.threshMig) { if (cfg.thresh === "175") cfg.thresh = "auto"; cfg.threshMig = 1; saveCfg(); }   // the old default becomes Auto   // one-time move to the new Smart reading
-for (const k of ["mode", "passes", "thresh", "scale"]) { const el = $("#" + k); el.value = cfg[k]; el.onchange = () => { cfg[k] = el.value; saveCfg(); if (k === "mode") loadData(); }; }
+for (const k of ["mode", "passes", "thresh", "scale"]) { const el = $("#" + k); el.value = cfg[k]; el.onchange = () => { cfg[k] = el.value; saveCfg(); if (k === "mode") { showSeason(); loadData(); } }; }
 applyZoom();
 showPicState();
 { const on = new URLSearchParams(location.search).get("eff") === "1", el = $("#effState");
@@ -1748,8 +1972,22 @@ const valueChanged = () => { saveCfg(); fleaInfo(); if (lastRender) render(...la
 $("#level").onchange = e => { cfg.level = String(Math.max(1, Math.min(79, +e.target.value || 1))); e.target.value = cfg.level; valueChanged(); };
 $("#valueBasis").onchange = e => { cfg.valueBasis = e.target.value; valueChanged(); };
 $("#showBoth").onchange = e => { cfg.showBoth = e.target.checked; valueChanged(); };
+// Season-only settings: shown only while the seasonal game mode is selected.
+function showSeason() {
+  $("#seasonBox").hidden = cfg.mode !== "pvp-season";
+  $("#seasonFleaRow").hidden = !SEASON.fleaStartsClosed; $("#seasonNoFleaRow").hidden = !SEASON.noFleaModifier;
+  $("#seasonFlea").value = seasonFleaOpen() ? "open" : "closed"; $("#seasonNoFlea").checked = cfg.seasonNoFlea === SEASON.n;
+}
+$("#seasonFlea").onchange = e => { cfg.seasonFleaOpen = e.target.value === "open" ? SEASON.n : 0; valueChanged(); };
+$("#seasonNoFlea").onchange = e => { cfg.seasonNoFlea = e.target.checked ? SEASON.n : 0; valueChanged(); };
+showSeason();
 function fleaInfo() {
   if (!idx) return; const f = idx.flea, lv = +cfg.level || 1;
+  if (idx.season) {
+    const block = seasonBlock(), min = SEASON.minPlayerLevel ?? f.minLevel;
+    $("#fleaInfo").textContent = block ? `Using trader prices: ${block}.` : lv >= min ? "Flea market open to you." : `Flea market opens at level ${min} in this mode, so trader prices are used until then.`;
+    return;
+  }
   $("#fleaInfo").textContent = !f.enabled ? "The flea market is off in this game mode." : lv >= f.minLevel ? `Flea market open to you (opens at level ${f.minLevel} in this mode; some items need a higher level).` : `Flea market opens at level ${f.minLevel} in this mode, so trader prices are used until then.`;
 }
 $("#edition").value = cfg.edition; $("#edition").onchange = e => { cfg.edition = e.target.value; saveCfg(); if (idx) fillHideout(); if (lastRender) render(...lastRender); };

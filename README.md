@@ -36,7 +36,19 @@ To change the screenshot key, press Win+G, click the gear icon, open **Shortcuts
 - After restarting your PC you may need to click **Resume watching** once.
 - Screenshots pile up in the folder. Delete them whenever you like.
 - Any resolution works (16:9, ultrawide, 16:10, 4:3, 5:4, stretched) at any UI scale. The app measures the inventory grid in each screenshot instead of assuming a size.
+- Item labels are matched against the game's own label font (about 100 KB, downloaded once from jsdelivr.net, then kept). If it can't be downloaded, the app falls back to slower, less accurate text reading.
 - Screenshots that don't show a stash, inventory or container say "No Tarkov inventory found" and aren't scanned. If that's wrong, click **Scan it anyway**.
+
+## Seasonal flea market
+
+With **Game mode** set to **PvP: seasonal**, the app follows Season 2's flea rules. PvP and PvE are unaffected.
+
+- The flea starts closed, so values are trader prices. When it opens in game, set **Seasonal flea market** to **Open** in Settings > Item value.
+- Took the No Flea Market modifier? Tick the box there and the app stays on trader prices.
+- Prices from before Season 2 are ignored, and so are the usual per-item level limits and flea bans.
+- Season 2's flea trades in euros. If tarkov.dev's new prices turn out to be euro amounts, the app notices and stays on trader prices, because it can't convert them yet.
+
+The season's start date and rules are in `SEASON`, near the top of the script in `index.html`.
 
 ## Efficiency mode
 
@@ -58,5 +70,6 @@ Because the `.bat` files are downloaded from the internet, Windows may show "Win
 
 - Item, quest, hideout and price data: [tarkov.dev](https://tarkov.dev)
 - Text recognition: [Tesseract.js](https://github.com/naptha/tesseract.js)
+- Label font (Bender) and label layout: downloaded at run time from [tarkov-dev-image-generator](https://github.com/the-hideout/tarkov-dev-image-generator), not included here
 
 Not affiliated with or endorsed by Battlestate Games. Escape from Tarkov is a trademark of Battlestate Games.

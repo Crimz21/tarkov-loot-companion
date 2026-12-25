@@ -29,10 +29,17 @@ TIPS
 - Screenshots pile up in the folder. Delete them whenever you like.
 - Any resolution works: 16:9, ultrawide, 16:10, 4:3 or 5:4, stretched, and any UI scale.
   The app measures the inventory grid in each screenshot instead of assuming a size.
+- Item labels are matched against the game's own label font (about 100 KB, downloaded once from
+  jsdelivr.net, then kept). If it can't be downloaded, the app reads labels the slower, older way.
 - Screenshots that don't show a stash, an inventory or a container (a video, the desktop,
   gameplay with the inventory closed) say "No Tarkov inventory found" and aren't scanned.
   If that's wrong, click "Scan it anyway".
 
+
+SEASONAL FLEA MARKET (only with Game mode set to "PvP: seasonal")
+The flea starts Season 2 closed, so values are trader prices. When it opens in game, go to
+Settings, Item value, and set "Seasonal flea market" to Open. If you took the No Flea Market
+modifier, tick that box instead. Prices from before Season 2 are ignored.
 
 EFFICIENCY MODE (lets the game use the CPU first)
 "Open Tarkov Loot Companion.bat" opens the app and then lowers Microsoft Edge's CPU priority,
