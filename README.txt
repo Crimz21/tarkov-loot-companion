@@ -26,7 +26,8 @@ TIPS
 - A key that opens something for a quest gets the Q tag. Click it to see the quest,
   the map and the step. The links come from tarkov.dev, which can miss some keys.
 - Mark finished quests in the Quests tab and set built levels in the Hideout
-  tab, so needs you've already finished are hidden.
+  tab, so needs you've already finished are hidden. Setting the Gym to level 1
+  finishes the Defective Wall for you.
 - After restarting your PC you may need to click "Resume watching" once.
 - Screenshots pile up in the folder. Delete them whenever you like.
 - Any resolution works: 16:9, ultrawide, 16:10, 4:3 or 5:4, stretched, and any UI scale.

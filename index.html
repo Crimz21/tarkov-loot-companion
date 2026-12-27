@@ -27,6 +27,8 @@ button.ib{font-size:17px;padding:4px 10px;line-height:1.2}
 #sub{color:var(--dim);padding:0 14px 8px;font-size:12.5px}
 button{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
 button:hover{background:#2c3340}
+#hbody tr.locked{color:var(--dim)}
+button:disabled,button:disabled:hover{background:var(--panel);opacity:.4;cursor:not-allowed}
 button.primary{background:#2f4a6b;border-color:#3d5f88}
 nav{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--line)}
 nav button{border:none;border-radius:6px 6px 0 0;background:transparent;color:var(--dim);padding:8px 16px}
@@ -216,7 +218,7 @@ details.ci .need{font-size:12.5px;padding-left:4px}
 <script>
 "use strict";
 const JSON_API = "https://json.tarkov.dev";
-const APP_VERSION = "1.21.0";
+const APP_VERSION = "1.22.0";
 const DATA_VERSION = 16;
 const LANG = "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int";
 const CACHE_MS = 6 * 3600e3;
@@ -449,7 +451,14 @@ function editionFloor(stationId) {
   const max = Math.max(0, ...st.levels.map(l => l.level));
   return Math.min(max, (EDITION_START[cfg.edition] || {})[st.name] || 0);
 }
-const builtLevel = id => Math.max(prog.built[id] || 0, editionFloor(id));
+// The Gym can only be built once the Defective Wall is finished, so a built Gym means the wall is at its last level.
+// Worked out here rather than saved: setting the Gym back to 0 brings back the wall level the user had before.
+function wallDoneByGym(stationId) {
+  const st = idx && idx.stations.get(stationId); if (!st || st.name !== "Defective Wall") return false;
+  const gym = [...idx.stations.values()].find(s => s.name === "Gym");
+  return !!gym && (prog.built[gym.id] || 0) >= 1;
+}
+const builtLevel = id => wallDoneByGym(id) ? Math.max(0, ...idx.stations.get(id).levels.map(l => l.level)) : Math.max(prog.built[id] || 0, editionFloor(id));
 const openNeeds = id => (idx.needs.get(id) || []).filter(n =>
   n.kind === "hideout" ? builtLevel(n.key) < n.level : !done.has(n.key));
 
@@ -1851,14 +1860,14 @@ function showStation(id, tab, lv) {
   if (stView.id !== id) stView = {id, tab:"up", lv:0, q:""};
   if (tab) stView.tab = tab; if (lv !== undefined) stView.lv = lv;
   const st = idx.stations.get(id); if (!st) return;
-  const b = builtLevel(id), mx = Math.max(0, ...st.levels.map(l => l.level)), fl = editionFloor(id);
+  const b = builtLevel(id), mx = Math.max(0, ...st.levels.map(l => l.level)), fl = editionFloor(id), lock = wallDoneByGym(id);
   const lvls = [...st.levels].sort((a, c) => a.level - c.level).map(l => {
     const state = l.level <= b ? "built" : l.level === b + 1 ? "next" : "later";
     const items = l.itemRequirements.filter(r => !CURRENCY.has(r.item.id)), money = l.itemRequirements.filter(r => CURRENCY.has(r.item.id));
     return `<div class="det" style="margin-top:8px;${state === "built" ? "opacity:.55" : state === "next" ? "outline:1px solid var(--hide)" : ""}">
       <b>Level ${l.level}</b> <span class="muted">· ${state === "built" ? "built ✔" : state === "next" ? "next to build" : "later"} · build time ${hrs(l.time)}</span>
       ${(() => { const n = (idx.craftsBy.get(id) || []).filter(c => c.lv === l.level).length; return n ? ` <span class="lnk tocr" data-lv="${l.level}" style="font-size:12.5px">Unlocks ${n} craft${n > 1 ? "s" : ""} →</span>` : ""; })()}
-      <button class="hsetb" data-h="${id}" data-l="${l.level}" style="float:right;font-size:12px;padding:2px 8px">${state === "built" ? "Unbuild to here" : "Mark built"}</button>
+      <button class="hsetb" data-h="${id}" data-l="${l.level}"${lock ? ` disabled title="Finished, because your Gym is built"` : ""} style="float:right;font-size:12px;padding:2px 8px">${state === "built" ? "Unbuild to here" : "Mark built"}</button>
       ${l.desc ? `<p class="muted" style="font-size:12.5px;margin:6px 0">${escH(l.desc)}</p>` : ""}
       ${items.length ? `<h4>Items</h4>${items.map(r => { const it = idx.items.get(r.item.id); const fir = isFir(r.attributes);
         return `<div class="need" style="align-items:center"><span style="display:flex;gap:6px;align-items:center">${it ? icon([it.id]) : ""}${it ? `<span class="lnk" data-i="${it.id}">${escH(it.name)}</span>` : escH(r.item.id)}</span><span>×${r.count}${fir ? '<span class="fir">FIR</span>' : ""}</span></div>`; }).join("")}` : ""}
@@ -1871,7 +1880,7 @@ function showStation(id, tab, lv) {
     </div>`; }).join("");
   const crafts = idx.craftsBy.get(id) || [];
   $("#sdet").innerHTML = `<div class="det"><div class="hero">${st.img ? `<img src="${escH(st.img)}" alt="">` : ""}<div>
-    <h2>${escH(st.name)}</h2><div class="muted">Hideout station · you've built level ${b} of ${mx}${fl ? ` (your edition starts it at ${fl})` : ""}</div>
+    <h2>${escH(st.name)}</h2><div class="muted">Hideout station · you've built level ${b} of ${mx}${fl ? ` (your edition starts it at ${fl})` : ""}${lock ? " (finished, because your Gym is built)" : ""}</div>
     <p style="font-size:13px">Items for levels you've built no longer show up in your scans. Use the buttons to update your progress.</p></div></div>
     <div class="sub"><button data-st="up" class="${stView.tab === "up" ? "on" : ""}">Upgrades</button>${crafts.length ? `<button data-st="cr" class="${stView.tab === "cr" ? "on" : ""}">Crafts (${crafts.length})</button>` : ""}</div></div>
     ${stView.tab === "cr" && crafts.length ? craftsView(st, crafts, b) : lvls}`;
@@ -1907,7 +1916,8 @@ $("#sdet").addEventListener("click", e => {
 $("#sdet").addEventListener("click", e => {
   const bt = e.target.closest(".hsetb"); if (!bt) return;
   const id = bt.dataset.h, L = +bt.dataset.l, cur = builtLevel(id);
-  prog.built[id] = Math.max(editionFloor(id), cur >= L ? L - 1 : L); saveProg(); fillHideout(); doSearch(); showStation(id);
+  if (!wallDoneByGym(id)) prog.built[id] = Math.max(editionFloor(id), cur >= L ? L - 1 : L);
+  saveProg(); fillHideout(); doSearch(); showStation(id);
   if (lastRender) render(...lastRender);
 });
 function openStationInSearch(id) { go({tab:"search", q:idx.stations.get(id).name, kind:"station", id}); }
@@ -1950,14 +1960,14 @@ $("#qsearch").oninput = fillQuests; $("#hideDone").onchange = fillQuests;
 
 function fillHideout() {
   const rows = [...idx.stations.values()].sort((a, b) => a.name.localeCompare(b.name)).map(s => {
-    const mx = Math.max(0, ...s.levels.map(l => l.level)), b = builtLevel(s.id), fl = editionFloor(s.id);
-    return `<tr><td><span class="golink" data-h="${s.id}" title="Show details">${s.name}</span>${fl ? ` <span class="muted" style="font-size:12px">(starts at ${fl} with your edition)</span>` : ""}</td><td><button class="step" data-id="${s.id}" data-d="-1">−</button> <b style="display:inline-block;width:20px;text-align:center">${b}</b> <button class="step" data-id="${s.id}" data-d="1">+</button></td><td>${mx}</td></tr>`;
+    const mx = Math.max(0, ...s.levels.map(l => l.level)), b = builtLevel(s.id), fl = editionFloor(s.id), lock = wallDoneByGym(s.id), dis = lock ? ` disabled title="Finished, because your Gym is built"` : "";
+    return `<tr${lock ? ' class="locked"' : ""}><td><span class="golink" data-h="${s.id}" title="Show details">${s.name}</span>${fl ? ` <span class="muted" style="font-size:12px">(starts at ${fl} with your edition)</span>` : ""}${lock ? ` <span class="muted" style="font-size:12px">(finished, because your Gym is built)</span>` : ""}</td><td><button class="step" data-id="${s.id}" data-d="-1"${dis}>−</button> <b style="display:inline-block;width:20px;text-align:center">${b}</b> <button class="step" data-id="${s.id}" data-d="1"${dis}>+</button></td><td>${mx}</td></tr>`;
   });
   $("#hbody").innerHTML = rows.join("");
 }
 $("#hbody").onclick = e => {
   const n = e.target.closest(".golink"); if (n) { openStationInSearch(n.dataset.h); return; }
-  const b = e.target.closest("button"); if (!b) return;
+  const b = e.target.closest("button"); if (!b || wallDoneByGym(b.dataset.id)) return;
   const s = idx.stations.get(b.dataset.id), mx = Math.max(0, ...s.levels.map(l => l.level));
   prog.built[s.id] = Math.min(mx, Math.max(editionFloor(s.id), builtLevel(s.id) + +b.dataset.d)); saveProg(); fillHideout();
 };

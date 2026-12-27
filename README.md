@@ -33,7 +33,7 @@ To change the screenshot key, press Win+G, click the gear icon, open **Shortcuts
 - **Full-screen screenshots include both monitors.** After the first one, open Settings, then Crop area, and drag a box over your game screen.
 - If names are missed or junk shows up, adjust **Brightness cut-off** in Settings.
 - A key that opens something for a quest gets the **Q** tag. Expand it to see the quest, the map and the step it's for. The links come from tarkov.dev, which can miss some keys.
-- Mark finished quests in the **Quests** tab and set built levels in the **Hideout** tab so needs you've already met are hidden.
+- Mark finished quests in the **Quests** tab and set built levels in the **Hideout** tab so needs you've already met are hidden. Setting the Gym to level 1 finishes the Defective Wall for you.
 - After restarting your PC you may need to click **Resume watching** once.
 - Screenshots pile up in the folder. Delete them whenever you like.
 - Any resolution works (16:9, ultrawide, 16:10, 4:3, 5:4, stretched) at any UI scale. The app measures the inventory grid in each screenshot instead of assuming a size.
