@@ -32,6 +32,7 @@ To change the screenshot key, press Win+G, click the gear icon, open **Shortcuts
 
 - **Full-screen screenshots include both monitors.** After the first one, open Settings, then Crop area, and drag a box over your game screen.
 - If names are missed or junk shows up, adjust **Brightness cut-off** in Settings.
+- A key that opens something for a quest gets the **Q** tag. Expand it to see the quest, the map and the step it's for. The links come from tarkov.dev, which can miss some keys.
 - Mark finished quests in the **Quests** tab and set built levels in the **Hideout** tab so needs you've already met are hidden.
 - After restarting your PC you may need to click **Resume watching** once.
 - Screenshots pile up in the folder. Delete them whenever you like.

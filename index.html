@@ -37,7 +37,7 @@ section.on{display:block}
 .item h3{margin:0 0 4px;font-size:15px;display:flex;justify-content:space-between;gap:8px}
 .item h3 small{color:var(--dim);font-weight:400}
 .need{display:flex;justify-content:space-between;padding:2px 0 2px 12px;font-size:13.5px}
-.need.quest{color:var(--quest)}.need.hideout{color:var(--hide)}
+.need.quest,.need.key{color:var(--quest)}.need.hideout{color:var(--hide)}
 .fir{color:var(--fir);font-weight:600;margin-left:8px}
 .muted{color:var(--dim)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;margin:6px 2px}
@@ -216,8 +216,8 @@ details.ci .need{font-size:12.5px;padding-left:4px}
 <script>
 "use strict";
 const JSON_API = "https://json.tarkov.dev";
-const APP_VERSION = "1.20.0";
-const DATA_VERSION = 15;
+const APP_VERSION = "1.21.0";
+const DATA_VERSION = 16;
 const LANG = "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int";
 const CACHE_MS = 6 * 3600e3;
 // Flea market rules of the current season, used only in the "PvP: seasonal" game mode. Edit these when a season
@@ -291,6 +291,12 @@ async function fetchGameData(mode) {
   const get = async p => { const r = await fetch(`${JSON_API}/${mode}/${p}`); if (!r.ok) throw new Error(`tarkov.dev ${p}: ${r.status}`); const j = await r.json(); return j.data ?? j; };
   const [itemsEn, tasks, tasksEn, hideout, hideoutEn, tradersEn, full, mapsEn, craftsRaw] = await Promise.all(
     ["items_en", "tasks", "tasks_en", "hideout", "hideout_en", "traders_en", "items", "maps_en", "crafts"].map(get));
+  // Which locks each key opens, as key id → map id → "door", "trunk"… Only used to word key hints better, so the app works without it.
+  const lockMaps = new Map(), mapsRaw = await get("maps").catch(() => null);
+  for (const m of Object.values(mapsRaw?.maps || mapsRaw || {})) for (const l of m?.locks || []) {
+    if (!lockMaps.has(l.key)) lockMaps.set(l.key, {});
+    const at = lockMaps.get(l.key); (at[m.id] ||= new Set()).add(l.lockType);
+  }
   // From the big item file keep only: flea price, best trader price, and size in slots.
   const price = {};
   for (const it of Object.values(full.items || {})) {
@@ -312,6 +318,8 @@ async function fetchGameData(mode) {
     if (shortName) items.push({id, name:itemsEn[k], shortName, desc:itemsEn[id + " Description"] || "", ...(price[id] || {})});
   }
   const tr = (key, dict) => dict[key] ?? key;
+  // Map names for people: day/night, dark and level 21+ versions of a map count as the same map.
+  const mapNames = ids => [...new Set(ids.map(m => (mapsEn[m + " Name"] ?? "").replace(/^Night /, "").replace(/ (\(Dark\)|21\+)$/, "")).filter(Boolean))];
   const taskList = Object.values(tasks.tasks || tasks).map(t => ({
     id:t.id, name:tr(t.name, tasksEn), minPlayerLevel:t.minPlayerLevel, kappaRequired:!!t.kappaRequired,
     req:(t.taskRequirements || []).map(r => r.task).filter(Boolean),
@@ -333,6 +341,17 @@ async function fetchGameData(mode) {
       // gear the quest makes you wear or use during the objective (not handed over)
       // what the objective asks you to do while wearing/using it, e.g. "Eliminate PMC operatives ... on Customs" x8
       const goal = {text:String((o.description && tr(o.description, tasksEn)) || "").replace(/\s*while wearing the specified (gear|equipment)/i, ""), count:o.count || 0};
+      // keys that open the way to the objective: each group is one lock, and any key in the group opens it
+      const text = String((o.description && tr(o.description, tasksEn)) || "");
+      for (const g of o.requiredKeys || []) for (const id of g.map(idOf)) {
+        const at = lockMaps.get(id) || {}, all = o.maps || [], here = all.filter(m => at[m]), use = here.length ? here : all;
+        // tarkov.dev links a few keys to the wrong step of the right quest; leave the step out when it names another map or room
+        const keyName = itemsEn[id + " Name"] || "", rooms = text.match(/\broom \d+/gi) || [], names = mapNames(use);
+        const wrong = (rooms.length && !rooms.some(x => keyName.toLowerCase().includes(x.toLowerCase()))) ||
+          mapNames(all).some(n => !names.includes(n) && text.includes(n));
+        out.push({type:"key", id, maps:names, door:here.length > 0 && here.every(m => at[m].has("door")), text:wrong ? "" : text, optional:!!o.optional,
+          or:g.map(idOf).filter(x => x !== id), also:o.requiredKeys.filter(x => x !== g).map(x => x.map(idOf))});
+      }
       if ((o.wearing || []).length) out.push({type:"wear", outfits:o.wearing.map(g => g.map(idOf)), ...goal});
       if ((o.usingWeapon || []).length && o.usingWeapon.length <= 6) out.push({type:"use", outfits:o.usingWeapon.map(x => [idOf(x)]), ...goal});
       if ((o.usingWeaponMods || []).length && o.usingWeaponMods.length <= 6) out.push({type:"use", outfits:o.usingWeaponMods.map(g => g.map(idOf)), ...goal});
@@ -375,8 +394,17 @@ function buildIndex(d) {
   const needs = new Map(), add = (id, n) => { if (!needs.has(id)) needs.set(id, []); needs.get(id).push(n); };
   for (const t of d.tasks) {
     if (t.repair) continue;   // reputation-repair quests aren't something players normally do, so their items aren't flagged
-    const seen = new Map();
+    const seen = new Map(), keySeen = new Map(), nameOf = id => items.get(id)?.name || id;
     for (const o of t.objectives) {
+      if (o?.type === "key") {   // one entry per quest and key, collecting every step the key is for
+        let n = keySeen.get(o.id);
+        if (!n) { n = {kind:"key", key:t.id, for:t.name, who:t.trader.name, count:0, fir:false, kappa:!!t.kappaRequired, level:t.minPlayerLevel || 0,
+                       maps:[], goals:[], also:[], or:[], door:true, optional:true}; keySeen.set(o.id, n); add(o.id, n); }
+        const put = (list, x) => { if (x && !list.includes(x)) list.push(x); };
+        o.maps.forEach(m => put(n.maps, m)); put(n.goals, o.text); o.or.forEach(x => put(n.or, nameOf(x)));
+        o.also.forEach(g => put(n.also, g.map(nameOf).join(" or "))); n.door &&= o.door; n.optional &&= o.optional;
+        continue;
+      }
       if (o && (o.type === "wear" || o.type === "use")) {
         const done1 = new Set();
         for (const outfit of o.outfits) for (const id of outfit) {
@@ -1448,17 +1476,28 @@ function variantBase(ids) {
   const bases = new Set(ids.map(id => (idx.items.get(id)?.name || "").replace(/\s*\([^)]*\)\s*$/, "").trim()));
   return bases.size === 1 ? [...bases][0] : null;
 }
-const KORD = {quest:0, hideout:1, gear:2};
+const KORD = {quest:0, key:1, hideout:2, gear:3};
 function needLabel(x, esc, short, link) {
   // link: in scan results, quest and hideout names open that quest/station in the Search tab
   const ql = t => link ? `<span class="golink" data-q="${x.key}" title="Show quest details">${t}</span>` : t;
   if (x.kind === "hideout") return (short ? "" : "Hideout · ") + (link ? `<span class="golink" data-h="${x.key}" title="Show station details">${esc(x.for)}</span>` : esc(x.for));
   const q = `${ql(esc(x.for))} (${esc(x.who)})${x.kappa ? (short ? " ★" : " ★Kappa") : ""}`;
   if (x.kind === "quest") return (short ? "" : "Quest · ") + q;
+  if (x.kind === "key") {
+    const line = t => `<div class="muted" style="font-size:12px">${t}</div>`;
+    return `Opens a ${x.door ? "door" : "lock"} for ${q}${x.maps.length ? ` on ${esc(x.maps.join(" and "))}` : ""}${x.optional ? ' <span class="muted">(optional step)</span>' : ""}` +
+      x.goals.map(g => line(`→ ${esc(g)}`)).join("") + (x.also.length ? line(`You also need: ${x.also.map(esc).join(", ")}`) : "") + (x.or.length ? line(`This also works: ${x.or.map(esc).join(", ")}`) : "");
+  }
   const goal = x.goal && x.goal !== x.key ? `<div class="muted" style="font-size:12px">→ ${esc(x.goal)}${x.goalN > 1 ? ` <b>(×${x.goalN})</b>` : ""}</div>` : "";
   return `${x.verb} during ${q}${x.with.length ? ` <span class="muted">with ${x.with.map(esc).join(" or ")}</span>` : ""}${goal}`;
 }
-const needAmt = x => x.kind === "gear" ? "" : `×${x.count}${x.fir ? '<span class="fir">FIR</span>' : ""}`;
+// The quest tag: items to hand in or plant are counted; a key that only opens something for a quest has no count.
+function questChip(ns) {
+  const qs = ns.filter(x => x.kind === "quest"), nk = ns.filter(x => x.kind === "key").length, n = qs.reduce((s, x) => s + x.count, 0), pl = k => `${k} quest${k > 1 ? "s" : ""}`;
+  if (!qs.length && !nk) return "";
+  return `<span class="chip q" title="${[qs.length ? `${n} for ${pl(qs.length)}` : "", nk ? `opens something for ${pl(nk)}` : ""].filter(Boolean).join("; ")}">Q${qs.length ? ` ×${n}` : ""}</span>`;
+}
+const needAmt = x => x.kind === "gear" || x.kind === "key" ? "" : `×${x.count}${x.fir ? '<span class="fir">FIR</span>' : ""}`;
 // Dogtags, secure containers and the audio recorder (special slot) aren't loot (your own equipped ones show up in every screenshot), so scans skip them unless a quest needs them.
 function hiddenFromScan(id) {
   const n = idx.items.get(id)?.name || "";
@@ -1489,7 +1528,7 @@ function render(found, secs, label) {
     const variants = allVariants.map(v => ({...v, ns:visibleNeeds(v.ns)})).filter(v => v.ns.length);
     if (allVariants.length && !variants.length) {   // needed, but only for kinds hidden by the filters: list it below with its (faded) tags
       const ns = allVariants.flatMap(v => v.ns), sum = k => ns.filter(x => x.kind === k).reduce((t, x) => t + x.count, 0), firN = ns.filter(x => x.fir).reduce((t, x) => t + x.count, 0);
-      const tags = (sum("quest") ? `<span class="chip q">Q ×${sum("quest")}</span>` : "") + (sum("hideout") ? `<span class="chip h">H ×${sum("hideout")}</span>` : "") +
+      const tags = questChip(ns) + (sum("hideout") ? `<span class="chip h">H ×${sum("hideout")}</span>` : "") +
         (ns.some(x => x.kind === "gear") ? `<span class="chip g">W</span>` : "") + (firN ? `<span class="chip f">FIR ×${firN}</span>` : "");
       other.push({label:g.ids.length === 1 ? name(g.ids[0]) : base ? `${base} (any of ${g.ids.length} versions)` : lbl, ids:g.ids, n:g.n, tags, filtered:true}); continue;
     }
@@ -1511,7 +1550,7 @@ function render(found, secs, label) {
     // merge those so they're listed and counted once.
     const merged = new Map();
     for (const v of g.variants) for (const x of v.ns) {
-      const k = `${x.kind}|${x.key}|${x.level}|${x.verb || ""}|${x.goal || ""}`, m = merged.get(k);
+      const k = `${x.kind}|${x.key}|${x.level}|${x.verb || ""}|${x.goal || ""}|${x.kind === "key" ? v.id : ""}`, m = merged.get(k);
       if (m) { m.ids.push(v.id); m.x = {...m.x, count:Math.max(m.x.count, x.count), fir:m.x.fir || x.fir}; } else merged.set(k, {x, ids:[v.id]});
     }
     const shared = [...merged.values()].filter(m => m.ids.length > 1), single = [...merged.values()].filter(m => m.ids.length === 1);
@@ -1521,12 +1560,12 @@ function render(found, secs, label) {
     for (const v of g.variants) { const l = single.filter(m => m.ids[0] === v.id).map(m => m.x); if (l.length) groups.push({head:g.ids.length > 1 ? name(v.id) : "", list:l}); }
     if (cfg.layout2 !== "detailed") {
       // every tag counts items: Q/H = how many go to quests / hideout, FIR = how many of the total must be found in raid
-      const qs = all.filter(x => x.kind === "quest"), hs = all.filter(x => x.kind === "hideout"), ng = all.length - qs.length - hs.length;
-      const qN = qs.reduce((s, x) => s + x.count, 0), hN = hs.reduce((s, x) => s + x.count, 0), nq = qs.length, nh = hs.length;
+      const hs = all.filter(x => x.kind === "hideout"), ng = all.filter(x => x.kind === "gear").length;
+      const hN = hs.reduce((s, x) => s + x.count, 0), nh = hs.length;
       const firN = all.filter(x => x.fir).reduce((s, x) => s + x.count, 0), fir = firN > 0;
       const score = firN > 0 ? 1e12 + topPrice(g.ids) : (0 + (cfg.sortBy === "value" ? Math.round(valueOf(g.ids)?.per || 0) : all.filter(x => x.kappa).length * 3 + all.filter(x => x.fir).length * 2 + all.length));
       h += `<details class="ci" data-key="${esc(g.lbl)}" data-score="${score}"${cfg.layout2 === "auto" ? " open" : ""}><summary>${icon(g.ids)}<span class="nm" title="${esc(title)}">${goLink(g.ids, title, esc)} <small>×${g.n}</small></span><span class="tags">` +
-        (nq ? `<span class="chip q" title="${qN} for ${nq} quest${nq > 1 ? "s" : ""}">Q ×${qN}</span>` : "") + (nh ? `<span class="chip h" title="${hN} for ${nh} hideout upgrade${nh > 1 ? "s" : ""}">H ×${hN}</span>` : "") +
+        questChip(all) + (nh ? `<span class="chip h" title="${hN} for ${nh} hideout upgrade${nh > 1 ? "s" : ""}">H ×${hN}</span>` : "") +
         (ng ? `<span class="chip g" title="worn or used during ${ng} quest objective${ng > 1 ? "s" : ""} (not handed in)">W</span>` : "") + (fir ? `<span class="chip f" title="${firN} of the ${tot} must be found in raid${firN < tot ? `; the other ${tot - firN} can come from anywhere` : ""}">FIR ×${firN}</span>` : "") + valueChip(g.ids, esc) +
         `<b style="min-width:26px;text-align:right">${tot || ""}</b></span></summary>`;
       for (const gr of groups) {
@@ -1535,7 +1574,7 @@ function render(found, secs, label) {
       }
       h += "</details>"; continue;
     }
-    h += `<div class="item"><h3><span style="display:flex;align-items:center;gap:6px">${icon(g.ids)}${goLink(g.ids, title, esc)} <small>×${g.n} on screen</small> ${valueChip(g.ids, esc)}</span><span>${tot ? tot + " needed" : "wear/use"}${(() => { const f = all.filter(x => x.fir).reduce((s, x) => s + x.count, 0); return f ? ` <span class="fir">(${f === tot ? "all" : f} FIR)</span>` : ""; })()}</span></h3>`;
+    h += `<div class="item"><h3><span style="display:flex;align-items:center;gap:6px">${icon(g.ids)}${goLink(g.ids, title, esc)} <small>×${g.n} on screen</small> ${valueChip(g.ids, esc)}</span><span>${tot ? tot + " needed" : all.some(x => x.kind === "key") ? "quest key" : "wear/use"}${(() => { const f = all.filter(x => x.fir).reduce((s, x) => s + x.count, 0); return f ? ` <span class="fir">(${f === tot ? "all" : f} FIR)</span>` : ""; })()}</span></h3>`;
     if (g.ids.length > 1) h += `<div class="need muted"><span>Same label as: ${g.ids.map(id => esc(name(id))).join(" · ")}</span></div>`;
     for (const gr of groups) {
       if (gr.head) h += `<div class="need" style="padding-left:6px;margin-top:4px"><b>${esc(gr.head)}</b></div>`;
@@ -1577,7 +1616,7 @@ function keyBar() {
     (hideKinds.size ? `<span class="lnk" id="fshowall" style="color:var(--acc);cursor:pointer;text-decoration:underline">Show all</span>` : "") +
     `</div><div class="wide muted" style="font-size:12.5px;margin:-2px 0 6px">Click a tag to hide/show those items · right number = total to collect · hover a tag for details · click a row to expand</div>`;
 }
-const visibleNeeds = ns => ns.filter(x => !hideKinds.has(x.kind) && !(hideKinds.has("fir") && x.fir));
+const visibleNeeds = ns => ns.filter(x => !hideKinds.has(x.kind === "key" ? "quest" : x.kind) && !(hideKinds.has("fir") && x.fir));
 $("#results").addEventListener("click", e => { if (e.target.id === "scanAnyway" && lastScan) scanBlob(lastScan.blob, lastScan.label, true); });
 $("#results").addEventListener("click", e => { const u = e.target.closest("img.unread"); if (u) go({tab:"search", q:u.dataset.q || ""}); });
 $("#results").addEventListener("click", e => {
@@ -1761,7 +1800,7 @@ function showItem(id) {
     ${it.traders?.length ? `<table>${it.traders.map(t => `<tr><td>${escH(t.n)}</td><td>${rub(t.p)}</td></tr>`).join("")}</table>` : `<p class="muted">No trader buys it.</p>`}
     <h4>Needed for</h4>
     ${needs.length ? needs.sort((a, b) => KORD[a.kind] - KORD[b.kind]).map(n => `<div class="need ${n.kind}" style="${isDone(n) ? "opacity:.45;text-decoration:line-through" : ""}"><span>${n.kind === "hideout" ? "" : `<span class="lnk" data-q="${n.key}">`}${needLabel(n, escH, false)}${n.kind === "hideout" ? "" : "</span>"}</span><span>${needAmt(n)}</span></div>`).join("")
-      : `<p class="muted">Not needed for any quest or hideout upgrade in this mode.</p>`}
+      : `<p class="muted">${it.types?.includes("keys") ? "No quest is listed as needing this key in this mode. tarkov.dev can miss some, so check the wiki if you're unsure." : "Not needed for any quest or hideout upgrade in this mode."}</p>`}
     ${statRows ? `<h4>Stats</h4><table>${statRows}</table>` : ""}</div>`;
 }
 function showQuest(id) {

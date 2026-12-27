@@ -23,6 +23,8 @@ TIPS
 - Full-screen screenshots include both monitors. After the first one, go to
   Settings, then Crop area, and drag a box over your game screen.
 - If names are missed or junk shows up, change Brightness cut-off in Settings.
+- A key that opens something for a quest gets the Q tag. Click it to see the quest,
+  the map and the step. The links come from tarkov.dev, which can miss some keys.
 - Mark finished quests in the Quests tab and set built levels in the Hideout
   tab, so needs you've already finished are hidden.
 - After restarting your PC you may need to click "Resume watching" once.
