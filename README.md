@@ -46,7 +46,7 @@ With **Game mode** set to **PvP: seasonal**, the app follows Season 2's flea rul
 - The flea starts closed, so values are trader prices. When it opens in game, set **Seasonal flea market** to **Open** in Settings > Item value.
 - Took the No Flea Market modifier? Tick the box there and the app stays on trader prices.
 - Prices from before Season 2 are ignored, and so are the usual per-item level limits and flea bans.
-- Season 2's flea trades in euros. If tarkov.dev's new prices turn out to be euro amounts, the app notices and stays on trader prices, because it can't convert them yet.
+- Season 2's flea trades in euros, so flea prices show in euros with the rouble value beside them. The rouble value uses the rate traders use when they pay in euros (from tarkov.dev's data), so it can be compared with trader prices.
 
 The season's start date and rules are in `SEASON`, near the top of the script in `index.html`.
 

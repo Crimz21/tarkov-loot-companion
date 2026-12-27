@@ -40,6 +40,7 @@ SEASONAL FLEA MARKET (only with Game mode set to "PvP: seasonal")
 The flea starts Season 2 closed, so values are trader prices. When it opens in game, go to
 Settings, Item value, and set "Seasonal flea market" to Open. If you took the No Flea Market
 modifier, tick that box instead. Prices from before Season 2 are ignored.
+Flea prices show in euros with the rouble value beside them.
 
 EFFICIENCY MODE (lets the game use the CPU first)
 "Open Tarkov Loot Companion.bat" opens the app and then lowers Microsoft Edge's CPU priority,

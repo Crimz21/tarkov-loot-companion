@@ -216,8 +216,8 @@ details.ci .need{font-size:12.5px;padding-left:4px}
 <script>
 "use strict";
 const JSON_API = "https://json.tarkov.dev";
-const APP_VERSION = "1.19.0";
-const DATA_VERSION = 14;
+const APP_VERSION = "1.20.0";
+const DATA_VERSION = 15;
 const LANG = "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int";
 const CACHE_MS = 6 * 3600e3;
 // Flea market rules of the current season, used only in the "PvP: seasonal" game mode. Edit these when a season
@@ -228,6 +228,7 @@ const SEASON = {
   fleaStartsClosed: true,          // closed until the community opens it (Settings has the closed/open switch)
   itemLevelLimits: false,          // false: ignore the level each item normally needs before it can be listed
   minPlayerLevel: null,            // level needed to use the flea; null: whatever tarkov.dev reports for the season
+  currency: "EUR",                 // the flea only trades in euros; null: roubles
   noFleaModifier: true,            // the season has an optional "No Flea Market" modifier
 };
 const $ = s => document.querySelector(s);
@@ -279,11 +280,12 @@ async function loadData(force) {
     }
   }
   idx = buildIndex(cached.data);
-  idx.season = mode === "pvp-season" ? seasonState(cached.data.items) : null;
+  idx.season = mode === "pvp-season" ? seasonState(cached.data.items, cached.data.flea.eur) : null;
   setSub(`${msg} · ${idx.items.size} items, ${idx.tasks.size} quests`);
   readyStatus(); fillQuests(); fillHideout(); fleaInfo(); applyState(history.state);
 }
 
+const EURO_ID = "569668774bdc2da2298b4568";
 // Downloads from tarkov.dev's JSON API (the old GraphQL API was retired) and keeps only what the scanner needs.
 async function fetchGameData(mode) {
   const get = async p => { const r = await fetch(`${JSON_API}/${mode}/${p}`); if (!r.ok) throw new Error(`tarkov.dev ${p}: ${r.status}`); const j = await r.json(); return j.data ?? j; };
@@ -351,7 +353,8 @@ async function fetchGameData(mode) {
     st:c.station, lv:c.level || 1, time:c.duration || 0, quest:c.taskUnlock || "", eds:c.gameEditions || [],
     out:{id:c.productItem?.item, count:c.productItem?.count || 1},
     ins:(c.requiredItems || []).map(x => ({id:x.item, count:x.count || 1, tool:!!x.attributes?.tool}))})).filter(c => c.out.id);
-  return {crafts, items, tasks:taskList, hideoutStations:stations, flea:{enabled:fm.enabled !== false, minLevel:fm.minPlayerLevel ?? 15}};
+  return {crafts, items, tasks:taskList, hideoutStations:stations, flea:{enabled:fm.enabled !== false, minLevel:fm.minPlayerLevel ?? 15,
+    eur:full.items?.[EURO_ID]?.basePrice || 127}};   // roubles per euro, at the rate traders use when they pay in euros
 }
 
 function isFir(attrs) {
@@ -1345,12 +1348,15 @@ function resolveByTint(total, tints) {
 const money = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(Math.round(n));
 // Season prices only count once tarkov.dev has seen the item on this season's flea market.
 const seasonFresh = it => Date.parse(it.scan) >= Date.parse(SEASON.start);
-// Checks this season's prices as a whole. Season 2 trades in euros and it isn't known yet whether tarkov.dev will
-// report those as roubles. Flea prices are normally about 5x what traders pay (median); euro numbers read as roubles
-// would be about 0.03x. So "euro" means: don't use them, they aren't roubles.
-function seasonState(items) {
+// Checks this season's prices as a whole and says how to read them.
+//  prices: "few" (not enough to judge), "odd" (not roubles, in a season that isn't in euros) or "ok"
+//  eur: roubles per euro if the season trades in euros, else 0   mult: turns tarkov.dev's numbers into roubles
+// tarkov.dev reports Season 2 prices as plain euro numbers. Flea prices are normally about 5x what traders pay (median),
+// and euro numbers read as roubles about 0.03x, so this still works if tarkov.dev starts converting them to roubles.
+function seasonState(items, rate) {
   const ratios = items.filter(it => (it.flea || it.low) && it.trader && seasonFresh(it)).map(it => (it.flea || it.low) / it.trader).sort((a, b) => a - b);
-  return {prices:ratios.length < 20 ? "few" : ratios[ratios.length >> 1] < 0.3 ? "euro" : "ok"};
+  const small = ratios[ratios.length >> 1] < 0.3, eur = SEASON.currency === "EUR" ? rate : 0;
+  return {prices:ratios.length < 20 ? "few" : small && !eur ? "odd" : "ok", eur, mult:small && eur ? eur : 1};
 }
 const seasonFleaOpen = () => !SEASON.fleaStartsClosed || cfg.seasonFleaOpen === SEASON.n;
 // Why no flea price can be used in the seasonal mode at all ("" if they can, or in any other mode).
@@ -1359,17 +1365,22 @@ function seasonBlock() {
   return SEASON.noFleaModifier && cfg.seasonNoFlea === SEASON.n ? "you took the No Flea Market modifier"
     : !seasonFleaOpen() ? "the seasonal flea market is closed; change it in Settings once it opens"
     : idx.season.prices === "few" ? `tarkov.dev doesn't have enough Season ${SEASON.n} prices yet`
-    : idx.season.prices === "euro" ? "the new prices look like euros, which the app can't convert yet" : "";
+    : idx.season.prices === "odd" ? "the new prices don't look like roubles" : "";
 }
+// tarkov.dev's flea number in roubles, and flea prices as text. Where the flea trades in euros: "€205 (₽26,035)".
+const fleaRub = n => (n || 0) * (idx.season?.mult ?? 1);
+const euros = v => "€" + (v / idx.season.eur >= 1e5 ? money(v / idx.season.eur) : Math.round(v / idx.season.eur).toLocaleString());
+const fleaText = v => (idx.season?.eur ? `${euros(v)} (₽${Math.round(v).toLocaleString()})` : `₽${v.toLocaleString()}`);
+const fleaShort = v => (idx.season?.eur ? `${euros(v)} (₽${money(v)})` : `₽${money(v)}`);
 // The flea price this player could use for an item, under the rules of the loaded game mode.
-//  v: price (0 if none or blocked)   block: why it can't be used at all   need: level needed to list it   why: note on the price
+//  v: price in roubles (0 if none or blocked)   block: why it can't be used at all   need: level needed to list it   why: note on the price
 function fleaPrice(it) {
   const ssn = idx.season, minLevel = (ssn && SEASON.minPlayerLevel) ?? idx.flea.minLevel ?? 0;
   const need = ssn && !SEASON.itemLevelLimits ? minLevel : Math.max(minLevel, it.fleaLvl || 0);
-  let v = it.flea || it.low || 0, why = "";
+  let v = fleaRub(it.flea || it.low), why = "";
   const block = seasonBlock() || (ssn && v && !seasonFresh(it) ? `its last price is from before Season ${SEASON.n}` : "");
   if (block) return {v:0, block, need, why};
-  if (it.low && it.flea > 3 * it.low) { v = it.low; why = "24h average looks skewed, using lowest listing"; }
+  if (it.low && it.flea > 3 * it.low) { v = fleaRub(it.low); why = "24h average looks skewed, using lowest listing"; }
   return {v, block, need, why};
 }
 // What an item is realistically worth to this player: trader price always works; flea only if open to them
@@ -1415,17 +1426,18 @@ function valueChip(ids, esc) {
   if (b.range) {   // shared label: show the range, coloured by the cheapest possibility
     const tierR = b.per >= 1e5 ? 4 : b.per >= 5e4 ? 3 : b.per >= 2.5e4 ? 2 : b.per >= 1e4 ? 1 : 0;
     const tipR = "This label is used by several items; the app can't tell which one it saw.\nTo identify it exactly: hover over it in game and take another screenshot.\n" +
-      b.each.sort((x, y) => x.v - y.v).map(e => `${e.name}: ₽${e.v.toLocaleString()} (${e.main.src === "F" ? "flea" : "trader"})`).join("\n");
+      b.each.sort((x, y) => x.v - y.v).map(e => `${e.name}: ${e.main.src === "F" ? `${fleaText(e.v)} (flea)` : `₽${e.v.toLocaleString()} (trader)`}`).join("\n");
     return `<span class="chip v${tierR}" title="${esc(tipR)}">₽${money(b.v)}–${money(b.hiV)} <span style="opacity:.7;font-weight:400">?</span></span>`;
   }
   const it = b.it, tier = b.per >= 1e5 ? 4 : b.per >= 5e4 ? 3 : b.per >= 2.5e4 ? 2 : b.per >= 1e4 ? 1 : 0;
   const tip = [`${b.name}`,
     `Trader: ${it.trader ? `₽${it.trader.toLocaleString()} from ${it.traderName}` : "no trader buys it"}`,
-    `Flea: ${!b.fleaBlocked && (it.flea || it.low) ? `avg ₽${(it.flea || 0).toLocaleString()}, lowest ₽${(it.low || 0).toLocaleString()}, ${it.offers || 0} listings` : b.fleaBlocked ? "not used" : "none"} (${b.fleaWhy})`,
+    `Flea: ${!b.fleaBlocked && (it.flea || it.low) ? `avg ${fleaText(fleaRub(it.flea))}, lowest ${fleaText(fleaRub(it.low))}, ${it.offers || 0} listings` : b.fleaBlocked ? "not used" : "none"} (${b.fleaWhy})`,
     `Showing: ${b.main.src === "F" ? "flea" : "trader"}${b.slots > 1 ? ` · ${b.slots} slots = ₽${Math.round(b.per).toLocaleString()} per slot` : ""}`,
+    idx.season?.eur && !b.fleaBlocked ? `Euros counted at ₽${idx.season.eur} each, the rate traders use` : "",
     ids.length > 1 ? "Highest of the items sharing this label" : ""].filter(Boolean).join("\n");
-  return `<span class="chip v${tier}" title="${esc(tip)}">${b.main.src} ₽${money(b.v)}${b.slots > 1 ? `<span style="opacity:.7;font-weight:400"> ·${money(b.per)}/slot</span>` : ""}` +
-    (cfg.showBoth && b.other ? `<span style="opacity:.55;font-weight:400"> · ${b.other.src} ${money(b.other.v)}${b.other.src === "F" && !b.fleaOk ? "?" : ""}</span>` : "") + `</span>`;
+  return `<span class="chip v${tier}" title="${esc(tip)}">${b.main.src} ${b.main.src === "F" ? fleaShort(b.v) : `₽${money(b.v)}`}${b.slots > 1 ? `<span style="opacity:.7;font-weight:400"> ·${money(b.per)}/slot</span>` : ""}` +
+    (cfg.showBoth && b.other ? `<span style="opacity:.55;font-weight:400"> · ${b.other.src} ${b.other.src === "F" && idx.season?.eur ? fleaShort(b.other.v) : money(b.other.v)}${b.other.src === "F" && !b.fleaOk ? "?" : ""}</span>` : "") + `</span>`;
 }
 // Small item picture from tarkov.dev (loaded by the browser and cached; blank if it can't load).
 const icon = ids => { const it = ids.length && idx.items.get(ids[0]); return it && it.icon ? `<img class="ic" loading="lazy" alt="" src="${it.icon}" onerror="this.style.visibility='hidden'">` : `<span class="ic"></span>`; };
@@ -1454,7 +1466,7 @@ function hiddenFromScan(id) {
   return false;
 }
 // Money isn't loot to scan for: roubles, dollars, euros are always left out of results.
-const CURRENCY = new Set(["5449016a4bdc2d6f028b456f", "5696686a4bdc2da3298b456a", "569668774bdc2da2298b4568"]);
+const CURRENCY = new Set(["5449016a4bdc2d6f028b456f", "5696686a4bdc2da3298b456a", EURO_ID]);
 function render(found, secs, label) {
   if (found.notTarkov) {
     $("#results").className = "";
@@ -1724,6 +1736,8 @@ function doSearch() {
 function showItem(id) {
   const it = idx.items.get(id); if (!it) return;
   const lv = +cfg.level || 1, {need, block} = fleaPrice(it);
+  const price = n => n ? (idx.season?.eur ? fleaText(fleaRub(n)) : rub(n)) : "—";
+  const low24 = idx.season && it.low24 > it.high24 ? 0 : it.low24;   // tarkov.dev can still hold last season's low
   const types = (it.types || []).filter(t => !(idx.season && t === "noFlea"));   // the usual flea bans don't hold in the seasonal mode
   const needs = (idx.needs.get(id) || []).filter(n => !CURRENCY.has(id));
   const isDone = n => n.kind === "hideout" ? builtLevel(n.key) >= n.level : done.has(n.key);
@@ -1734,13 +1748,14 @@ function showItem(id) {
     ${it.wiki ? `<a href="${escH(it.wiki)}" target="_blank">Wiki</a> · ` : ""}${it.page ? `<a href="${escH(it.page)}" target="_blank">tarkov.dev</a>` : ""}${(it.wiki || it.page) ? linkHint() : ""}</div></div>
     <h4>Flea market (${escH(MODE_NAMES[cfg.mode] || cfg.mode)})</h4>
     ${block ? `<p class="muted">Not used: ${escH(block)}.</p>` : it.flea || it.low ? `<table>
-      <tr><td class="muted">24h average</td><td>${rub(it.flea)}</td></tr>
-      <tr><td class="muted">Lowest listing (at last update)</td><td>${rub(it.low)}</td></tr>
-      <tr><td class="muted">24h low – high</td><td>${rub(it.low24)} – ${rub(it.high24)}</td></tr>
+      <tr><td class="muted">24h average</td><td>${price(it.flea)}</td></tr>
+      <tr><td class="muted">Lowest listing (at last update)</td><td>${price(it.low)}</td></tr>
+      <tr><td class="muted">24h low – high</td><td>${price(low24)} – ${price(it.high24)}</td></tr>
       <tr><td class="muted">Change over 48h</td><td>${it.chg != null ? (it.chg > 0 ? "+" : "") + it.chg + "%" : "—"}</td></tr>
       <tr><td class="muted">Listings</td><td>${it.offers || 0}${(it.offers || 0) < 5 ? " (too few to trust the price)" : ""}</td></tr>
       <tr><td class="muted">Prices last updated</td><td>${ago(it.scan)}</td></tr>
-      <tr><td class="muted">Can be listed from</td><td>level ${need}${lv >= need ? " (you can)" : ` (you're level ${lv})`}</td></tr></table>`
+      <tr><td class="muted">Can be listed from</td><td>level ${need}${lv >= need ? " (you can)" : ` (you're level ${lv})`}</td></tr>${idx.season?.eur ? `
+      <tr><td class="muted">Euro rate</td><td>₽${idx.season.eur} per €1, the rate traders use</td></tr>` : ""}</table>`
       : `<p class="muted">No flea price: ${idx.season ? "no listings seen yet" : "flea-banned or never listed"}.</p>`}
     <h4>Traders pay</h4>
     ${it.traders?.length ? `<table>${it.traders.map(t => `<tr><td>${escH(t.n)}</td><td>${rub(t.p)}</td></tr>`).join("")}</table>` : `<p class="muted">No trader buys it.</p>`}
@@ -1985,7 +2000,7 @@ function fleaInfo() {
   if (!idx) return; const f = idx.flea, lv = +cfg.level || 1;
   if (idx.season) {
     const block = seasonBlock(), min = SEASON.minPlayerLevel ?? f.minLevel;
-    $("#fleaInfo").textContent = block ? `Using trader prices: ${block}.` : lv >= min ? "Flea market open to you." : `Flea market opens at level ${min} in this mode, so trader prices are used until then.`;
+    $("#fleaInfo").textContent = block ? `Using trader prices: ${block}.` : lv >= min ? `Flea market open to you.${idx.season.eur ? ` Prices are in euros, counted at ₽${idx.season.eur} each.` : ""}` : `Flea market opens at level ${min} in this mode, so trader prices are used until then.`;
     return;
   }
   $("#fleaInfo").textContent = !f.enabled ? "The flea market is off in this game mode." : lv >= f.minLevel ? `Flea market open to you (opens at level ${f.minLevel} in this mode; some items need a higher level).` : `Flea market opens at level ${f.minLevel} in this mode, so trader prices are used until then.`;
