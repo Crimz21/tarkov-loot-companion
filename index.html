@@ -638,7 +638,7 @@ async function scanBlob(blob, label, anyway = false) {
   lastScan = {blob, label};
   if (!idx) { setSub("Game data isn't loaded yet" + (loadError ? ` (${loadError})` : "") + ". Retrying…"); loadData(true); return; }
   if (busy) return; busy = true;
-  const t0 = performance.now(); let grid = null, read = [], tip = null;
+  const t0 = performance.now(); let grid = null, read = [], tip = null, grey = null;
   try {
     setStatus("Reading screenshot…");
     const bmp = await createImageBitmap(blob);
@@ -647,7 +647,7 @@ async function scanBlob(blob, label, anyway = false) {
     const sx = Math.round(c.x * bmp.width), sy = Math.round(c.y * bmp.height);
     const sw = Math.round(c.w * bmp.width), sh = Math.round(c.h * bmp.height);
     { const c1 = document.createElement("canvas"); c1.width = sw; c1.height = sh; const g1 = c1.getContext("2d", {willReadFrequently:true});
-      g1.drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh); const grey = greyOf(g1.getImageData(0, 0, sw, sh)); grid = measureGrid(grey, sw, sh);
+      g1.drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh); grey = greyOf(g1.getImageData(0, 0, sw, sh)); grid = measureGrid(grey, sw, sh);
       if (plausible(grid, sh) && await loadLabelFont()) read = (await readLabels(grey, sw, sh, grid)).filter(r => r.ok);
       if (read.length >= 5) tip = findTooltip(grey, sw, sh, grid); }
     const tf = performance.now(), plaus = plausible(grid, sh);
@@ -734,9 +734,19 @@ async function scanBlob(blob, label, anyway = false) {
     timing = (mine.length ? `Labels ${sec(tf - t0)} · other text ${sec(t1 - tf)}` : `Reading ${sec(t1 - t0)}`) + (smart ? ` · second look ${sec(t2 - t1)}` : "") + (cfg.passes !== "1" ? ` · hidden labels ${sec(t3 - t2)}` : "");
     // 2-letter labels ("BD", "PS") are easy to misread out of UI clutter, so they must show up in both passes.
     if (cuts.length > 1 || smart) for (const [k, g] of total) if (g.short && (seen.get(k) || 0) < 2) total.delete(k);
-    for (const m of mine) { const t = total.get(m.k); if (t) t.n++; else total.set(m.k, {ids:m.ids, n:1});
-      const c = chromaAt(full, m.x0, m.y0, m.x1, m.y1); if (!c) continue;
-      const to = m.ids.length === 1 ? tints.calib : tints.labels, k = m.ids.length === 1 ? tintClass(idx.items.get(m.ids[0]).bg) : m.k; (to[k] = to[k] || []).push(c); }
+    for (const m of mine) { m.tint = chromaAt(full, m.x0, m.y0, m.x1, m.y1);
+      if (m.tint && m.ids.length === 1) { const cl = tintClass(idx.items.get(m.ids[0]).bg); (tints.calib[cl] = tints.calib[cl] || []).push(m.tint); } }
+    const ref = tintRefs(tints);
+    // a label several items share: judge each place it was read on its own, by the size and the tint of the item there
+    const fits = new Map();   // label → what its places were narrowed down to, and how often
+    for (const m of mine) { m.all = m.k; if (m.ids.length < 2) continue;
+      m.ids = fitTint(fitSize(m.ids, grey, sw, sh, grid, Math.round(m.x), Math.round(m.y)), m.tint, ref); m.k = m.ids.join(",");
+      if (m.k !== m.all) { if (!fits.has(m.all)) fits.set(m.all, []); fits.get(m.all).push(m); } }
+    for (const m of mine) {
+      // one that told nothing (e.g. in an equipment slot) goes with the others of its label, if at least 70% of those agree
+      const f = m.k === m.all && fits.get(m.all), same = f && f.find(a => f.filter(b => b.k === a.k).length >= 0.7 * f.length); if (same) { m.ids = same.ids; m.k = same.k; }
+      const t = total.get(m.k); if (t) t.n++; else total.set(m.k, {ids:m.ids, n:1});
+      if (m.tint && m.ids.length > 1) (tints.labels[m.k] = tints.labels[m.k] || []).push(m.tint); }
     if (quick && total.hovered && ![...total.values()].some(g => g.ids.some(id => total.hovered.includes(id)))) total.set(total.hovered.join(","), {ids:total.hovered, n:1});
     resolveByTint(total, tints);
     // Hovering an item shows its full name in a tooltip: if that item is one of several sharing a label (and only
@@ -747,6 +757,7 @@ async function scanBlob(blob, label, anyway = false) {
     }
     await ensurePics();
     if (PICS) { setStatus("Comparing item pictures…"); await resolveByPicture(total, full, cellY * scale, mine.concat(labelSpots(first), spots)); }
+    sameItemOnce(total);
     render(total, (performance.now() - t0) / 1000, label);
     return true;
   } catch (e) { setSub("Scan failed: " + e.message); return false; }
@@ -841,7 +852,7 @@ async function resolveByPicture(total, src, pitch, spots) {
     for (const sp of mine) {
       const c0 = sp.corner || corner(sp), res = [];
       for (const c of cands) {
-        const cw = c.it.width || 1, ch = c.it.height || 1;
+        const cw = c.it.w || 1, ch = c.it.h || 1;
         for (const dir of cw === ch ? [0, 1, -1] : [0, 1, -1]) {
           const w = dir ? ch : cw, h = dir ? cw : ch, rw = w * pitch, rh = h * pitch, x0 = c0.right - rw, y0 = c0.top;
           if (x0 < 0 || y0 + rh > H) continue;
@@ -893,7 +904,7 @@ async function resolveByPicture(total, src, pitch, spots) {
 // like in this screenshot. Colours are compared by hue share (r,g,b divided by their sum), not brightness, and the
 // neutral tints (default/grey/black) are treated as one, since they only differ in brightness.
 const TINT_FALLBACK = {neutral:[.333, .337, .330], blue:[.252, .356, .400], violet:[.337, .265, .398], orange:[.437, .329, .233],
-  yellow:[.38, .38, .24], green:[.30, .40, .30], red:[.42, .29, .29]};
+  yellow:[.38, .38, .24], green:[.319, .438, .240], red:[.457, .286, .256]};
 const tintClass = bg => ["default", "grey", "black"].includes(bg) ? "neutral" : bg;
 function chromaAt(src, x0, y0, x1, y1) {
   const h = Math.max(6, y1 - y0), px = [];
@@ -1360,16 +1371,59 @@ function tintSamples(data, src, tints) {
     else { const k = ids.join(","); (tints.labels[k] = tints.labels[k] || []).push(c); }
   }
 }
-function resolveByTint(total, tints) {
-  const ref = {}; for (const [cl, v] of Object.entries(TINT_FALLBACK)) ref[cl] = v;
+// what each tint looks like in this screenshot
+function tintRefs(tints) {
+  const ref = {...TINT_FALLBACK};
   for (const [cl, arr] of Object.entries(tints.calib)) if (arr.length >= 2) ref[cl] = [0, 1, 2].map(k => arr.map(a => a[k]).sort((a, b) => a - b)[arr.length >> 1]);
-  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  return ref;
+}
+// the tint a cell colour clearly matches, out of the given ones, or null
+function clearTint(c, classes, ref) {
+  const d = classes.map(cl => { const r = ref[cl] || TINT_FALLBACK.neutral; return [cl, Math.hypot(c[0] - r[0], c[1] - r[1], c[2] - r[2])]; }).sort((a, b) => a[1] - b[1]);
+  return d[0][1] < 0.06 && d[1][1] > d[0][1] * 1.6 ? d[0][0] : null;
+}
+function fitTint(ids, c, ref) {
+  const cls = id => tintClass(idx.items.get(id).bg), classes = [...new Set(ids.map(cls))];
+  const win = c && classes.length > 1 ? clearTint(c, classes, ref) : null;
+  return win ? ids.filter(id => cls(id) === win) : ids;
+}
+// Of the items sharing a label, those whose size in cells fits the item at this corner (a 1x2 signal flare isn't a 1x1
+// keycard). x, y: the item's top-right corner in the grey screenshot g. All of them if the size isn't clear.
+function fitSize(ids, g, W, H, grid, x, y) {
+  const its = ids.map(id => idx.items.get(id)); if (new Set(its.map(it => Math.min(it.w, it.h) + "x" + Math.max(it.w, it.h))).size < 2) return ids;
+  // How much of a cell side is a border: a thin line lighter than both sides (0 to 1, or -1 if off the picture). It has to
+  // stand out at least half as much as the item's top border, since a faint line also runs between the cells inside an item.
+  let min = 4;
+  const side = (at, from, len, across) => { let best = 0; const st = across ? W : 1, lim = across ? H : W;
+    for (let o = -2; o <= 2; o++) { const p = Math.round(at) + o; if (p < 3 || p > lim - 4) return -1; let n = 0, hit = 0;
+      for (let q = Math.round(from + 0.06 * len); q < from + 0.94 * len; q++) { if (q < 0 || q >= (across ? W : H)) return -1; const i = across ? p * W + q : q * W + p; n++;
+        if (g[i] > Math.max(g[i - 2*st], g[i - 3*st]) + min && g[i] > Math.max(g[i + 2*st], g[i + 3*st]) + min) hit++; }
+      best = Math.max(best, hit / n); }
+    return best; };
+  while (min < 40 && side(y, x - grid.px, grid.px, true) >= 0.5) min += 4;
+  min = Math.max(4, min / 2);
+  // cells until the next border; 0 if that isn't clear
+  const span = f => { for (let k = 1; k <= 7; k++) { const v = f(k); if (v >= 0.7) return k; if (v < 0 || v > 0.35) return 0; } return 0; };
+  const h = span(k => side(y + k * grid.py, x - grid.px, grid.px, true)), w = h && span(k => side(x - k * grid.px, y, grid.py, false));
+  if (!w) return ids;
+  const exact = it => (it.w === w && it.h === h) || (it.w === h && it.h === w);
+  if (!its.some(exact)) return ids;
+  // Not ruled out by size: guns (parts change it), and gear that may be in an equipment slot, which has its own size.
+  const may = it => { const t = it.types || []; return exact(it) || (t.includes("gun") && it.w > 1) || (t.includes("specialSlot") && w === 1 && h === 1) || (t.some(q => /^(wearable|armor|helmet|headphones|glasses|backpack|rig)$/.test(q)) && w === h && w > 1); };
+  return its.filter(may).map(it => it.id);
+}
+// After narrowing down, two entries can turn out to be the same item: count them as one.
+function sameItemOnce(total) {
+  const by = new Map();
+  for (const [k, g] of total) { const s = [...g.ids].sort().join(","), o = by.get(s); if (o) { o.n += g.n; o.byHover ||= g.byHover; total.delete(k); } else by.set(s, g); }
+}
+function resolveByTint(total, tints) {
+  const ref = tintRefs(tints);
   for (const [k, g] of total) {
     if (g.ids.length < 2) continue;
     const samples = tints.labels[g.ids.join(",")]; if (!samples?.length) continue;
     const classes = [...new Set(g.ids.map(id => tintClass(idx.items.get(id).bg)))]; if (classes.length < 2) continue;
-    const votes = samples.map(c => { const d = classes.map(cl => [cl, dist(c, ref[cl] || TINT_FALLBACK.neutral)]).sort((a, b) => a[1] - b[1]);
-      return d[0][1] < 0.06 && d[1][1] > d[0][1] * 1.6 ? d[0][0] : null; });   // only clear matches count
+    const votes = samples.map(c => clearTint(c, classes, ref));   // only clear matches count
     // majority vote: ≥70% of the clear sightings must agree (one odd cell, e.g. an equipped slot, doesn't block it)
     const clear = votes.filter(Boolean), tally = {}; for (const v of clear) tally[v] = (tally[v] || 0) + 1;
     const [win, nWin] = Object.entries(tally).sort((a, b) => b[1] - a[1])[0] || [];
