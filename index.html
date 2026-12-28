@@ -218,8 +218,8 @@ details.ci .need{font-size:12.5px;padding-left:4px}
 <script>
 "use strict";
 const JSON_API = "https://json.tarkov.dev";
-const APP_VERSION = "1.22.0";
-const DATA_VERSION = 16;
+const APP_VERSION = "1.25.0";
+const DATA_VERSION = 18;
 const LANG = "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int";
 const CACHE_MS = 6 * 3600e3;
 // Flea market rules of the current season, used only in the "PvP: seasonal" game mode. Edit these when a season
@@ -333,13 +333,16 @@ async function fetchGameData(mode) {
     steps:(t.objectives || []).map(o => ({text:String((o.description && tr(o.description, tasksEn)) || o.type), count:o.count || 0, optional:!!o.optional})),
     rewards:{items:((t.finishRewards || {}).items || []).map(x => ({id:x.item, count:x.count})),
              standing:((t.finishRewards || {}).traderStanding || []).map(x => ({n:tr(x.trader + " Nickname", tradersEn), v:x.standing}))},
+    // items the trader hands you when you accept; a built weapon also lists its parts, starting with the weapon itself
+    start:((t.startRewards || {}).items || []).map(x => { const it = full.items?.[x.item];
+      return {id:x.item, count:x.count || 1, parts:it?.types?.includes("preset") ? (it.containsItems || []).map(c => c.item) : []}; }),
     // unlocked by a hidden story counter that the data never says how to raise
     story:Math.max(0, ...(t.otherRequirements || []).filter(r => r.type === "globalVariable").map(r => +r.value || 1)),
     trader:{name:tr(t.trader + " Nickname", tradersEn)},
     objectives:(t.objectives || []).flatMap(o => {
       const out = [], idOf = x => typeof x === "string" ? x : x.id;
       if (["giveItem", "plantItem"].includes(o.type) && (o.items || []).length <= 5)
-        out.push({type:o.type, count:o.count, foundInRaid:!!o.foundInRaid, items:o.items.map(id => ({id:idOf(id)}))});
+        out.push({type:o.type, count:o.count, foundInRaid:!!o.foundInRaid, optional:!!o.optional, items:o.items.map(id => ({id:idOf(id)}))});
       // gear the quest makes you wear or use during the objective (not handed over)
       // what the objective asks you to do while wearing/using it, e.g. "Eliminate PMC operatives ... on Customs" x8
       const goal = {text:String((o.description && tr(o.description, tasksEn)) || "").replace(/\s*while wearing the specified (gear|equipment)/i, ""), count:o.count || 0};
@@ -386,6 +389,31 @@ function isFir(attrs) {
   return false;
 }
 
+// Quest steps add up: planting an item at three spots takes three. These quests let you keep the item and use it again at
+// the next spot, which tarkov.dev's data doesn't say. Quest id → item ids.
+const REUSED = {"69e5583240c3e6c8ba0edbd5":["590c2e1186f77425357b6124"]};   // Wiring the Vessel: Toolset
+
+// What a quest gives you when you accept it, and how far that covers what it asks for.
+//   count: item id → how many you get (a built weapon counts as the weapon itself)
+//   gear:  everything you can wear or use from it, weapon parts included; grenades get used up, so they don't count
+//   left:  hand-in or plant step → how many are still missing. Steps that need found-in-raid items aren't covered.
+function questGifts(t, items) {
+  const count = new Map(), gear = new Set(), left = new Map();
+  for (const x of t.start || []) {
+    const id = x.parts[0] || x.id;
+    count.set(id, (count.get(id) || 0) + x.count);
+    if (!items.get(id)?.types?.includes("grenade")) [x.id, ...x.parts].forEach(p => gear.add(p));
+  }
+  const pool = new Map(count);
+  for (const o of t.objectives) {
+    if (!["giveItem", "plantItem"].includes(o?.type) || o.foundInRaid || !o.items.some(i => count.has(i.id))) continue;
+    let n = o.count;
+    for (const i of o.items) { const use = Math.min(n, pool.get(i.id) || 0); if (use) { n -= use; pool.set(i.id, pool.get(i.id) - use); } }
+    left.set(o, n);
+  }
+  return {count, gear, left};
+}
+
 function buildIndex(d) {
   const items = new Map(d.items.map(i => [i.id, i]));
   const byShort = new Map(), byCase = new Map(), push = (m, k, id) => { if (!m.has(k)) m.set(k, []); m.get(k).push(id); };
@@ -396,21 +424,23 @@ function buildIndex(d) {
   const needs = new Map(), add = (id, n) => { if (!needs.has(id)) needs.set(id, []); needs.get(id).push(n); };
   for (const t of d.tasks) {
     if (t.repair) continue;   // reputation-repair quests aren't something players normally do, so their items aren't flagged
+    const gift = questGifts(t, items);
     const seen = new Map(), keySeen = new Map(), nameOf = id => items.get(id)?.name || id;
     for (const o of t.objectives) {
       if (o?.type === "key") {   // one entry per quest and key, collecting every step the key is for
         let n = keySeen.get(o.id);
         if (!n) { n = {kind:"key", key:t.id, for:t.name, who:t.trader.name, count:0, fir:false, kappa:!!t.kappaRequired, level:t.minPlayerLevel || 0,
-                       maps:[], goals:[], also:[], or:[], door:true, optional:true}; keySeen.set(o.id, n); add(o.id, n); }
+                       maps:[], goals:[], also:[], or:[], door:true, optional:true, got:gift.count.get(o.id) || 0}; keySeen.set(o.id, n); add(o.id, n); }
         const put = (list, x) => { if (x && !list.includes(x)) list.push(x); };
         o.maps.forEach(m => put(n.maps, m)); put(n.goals, o.text); o.or.forEach(x => put(n.or, nameOf(x)));
         o.also.forEach(g => put(n.also, g.map(nameOf).join(" or "))); n.door &&= o.door; n.optional &&= o.optional;
         continue;
       }
       if (o && (o.type === "wear" || o.type === "use")) {
+        if (o.outfits.some(g => g.length && g.every(id => gift.gear.has(id)))) continue;   // the quest gives you a full set
         const done1 = new Set();
         for (const outfit of o.outfits) for (const id of outfit) {
-          if (done1.has(id)) continue; done1.add(id);
+          if (done1.has(id) || gift.gear.has(id)) continue; done1.add(id);
           // what has to be worn alongside it: the other slots of the outfits that include this item
           const others = new Set(o.outfits.filter(g => g.includes(id)).flatMap(g => g.filter(x => x !== id)).map(x => d.items.find?.(i => i.id === x)?.shortName || x));
           add(id, {kind:"gear", key:t.id, for:t.name, who:t.trader.name, count:0, fir:false, kappa:!!t.kappaRequired, level:t.minPlayerLevel || 0,
@@ -419,11 +449,16 @@ function buildIndex(d) {
         continue;
       }
       if (!o || !["giveItem", "plantItem"].includes(o.type)) continue;
+      const left = gift.left.get(o);   // set when the quest gives you items for this step: how many are still missing
+      if (left === 0) continue;
       for (const it of o.items || []) {
-        const n = seen.get(it.id);
-        if (n) { n.count = Math.max(n.count, o.count); n.fir ||= o.foundInRaid; continue; }
-        const nn = {kind:"quest", key:t.id, for:t.name, who:t.trader.name, count:o.count, fir:o.foundInRaid, kappa:!!t.kappaRequired, level:t.minPlayerLevel || 0};
-        seen.set(it.id, nn); add(it.id, nn);
+        // an optional step for an item that a required step also uses is a bonus for the same item, not one more
+        if (o.optional && t.objectives.some(x => !x.optional && ["giveItem", "plantItem"].includes(x.type) && x.items.some(i => i.id === it.id))) continue;
+        const sk = it.id + (o.foundInRaid ? "|fir" : ""), n = seen.get(sk), more = left ?? o.count;   // found-in-raid ones are counted apart
+        if (n) { n.count = REUSED[t.id]?.includes(it.id) ? Math.max(n.count, more) : n.count + more; continue; }
+        const nn = {kind:"quest", key:t.id, for:t.name, who:t.trader.name, count:left ?? o.count, fir:o.foundInRaid, kappa:!!t.kappaRequired, level:t.minPlayerLevel || 0,
+                    got:left ? gift.count.get(it.id) || 0 : 0};
+        seen.set(sk, nn); add(it.id, nn);
       }
     }
   }
@@ -1545,11 +1580,11 @@ function needLabel(x, esc, short, link) {
   const ql = t => link ? `<span class="golink" data-q="${x.key}" title="Show quest details">${t}</span>` : t;
   if (x.kind === "hideout") return (short ? "" : "Hideout · ") + (link ? `<span class="golink" data-h="${x.key}" title="Show station details">${esc(x.for)}</span>` : esc(x.for));
   const q = `${ql(esc(x.for))} (${esc(x.who)})${x.kappa ? (short ? " ★" : " ★Kappa") : ""}`;
-  if (x.kind === "quest") return (short ? "" : "Quest · ") + q;
+  if (x.kind === "quest") return (short ? "" : "Quest · ") + q + (x.got ? ` <span class="muted">on top of the ${x.got} you're given</span>` : "");
   if (x.kind === "key") {
     const line = t => `<div class="muted" style="font-size:12px">${t}</div>`;
     return `Opens a ${x.door ? "door" : "lock"} for ${q}${x.maps.length ? ` on ${esc(x.maps.join(" and "))}` : ""}${x.optional ? ' <span class="muted">(optional step)</span>' : ""}` +
-      x.goals.map(g => line(`→ ${esc(g)}`)).join("") + (x.also.length ? line(`You also need: ${x.also.map(esc).join(", ")}`) : "") + (x.or.length ? line(`This also works: ${x.or.map(esc).join(", ")}`) : "");
+      (x.got ? line("You're given this key when you accept the quest") : "") + x.goals.map(g => line(`→ ${esc(g)}`)).join("") + (x.also.length ? line(`You also need: ${x.also.map(esc).join(", ")}`) : "") + (x.or.length ? line(`This also works: ${x.or.map(esc).join(", ")}`) : "");
   }
   const goal = x.goal && x.goal !== x.key ? `<div class="muted" style="font-size:12px">→ ${esc(x.goal)}${x.goalN > 1 ? ` <b>(×${x.goalN})</b>` : ""}</div>` : "";
   return `${x.verb} during ${q}${x.with.length ? ` <span class="muted">with ${x.with.map(esc).join(" or ")}</span>` : ""}${goal}`;
@@ -1558,7 +1593,7 @@ function needLabel(x, esc, short, link) {
 function questChip(ns) {
   const qs = ns.filter(x => x.kind === "quest"), nk = ns.filter(x => x.kind === "key").length, n = qs.reduce((s, x) => s + x.count, 0), pl = k => `${k} quest${k > 1 ? "s" : ""}`;
   if (!qs.length && !nk) return "";
-  return `<span class="chip q" title="${[qs.length ? `${n} for ${pl(qs.length)}` : "", nk ? `opens something for ${pl(nk)}` : ""].filter(Boolean).join("; ")}">Q${qs.length ? ` ×${n}` : ""}</span>`;
+  return `<span class="chip q" title="${[qs.length ? `${n} for ${pl(new Set(qs.map(x => x.key)).size)}` : "", nk ? `opens something for ${pl(nk)}` : ""].filter(Boolean).join("; ")}">Q${qs.length ? ` ×${n}` : ""}</span>`;
 }
 const needAmt = x => x.kind === "gear" || x.kind === "key" ? "" : `×${x.count}${x.fir ? '<span class="fir">FIR</span>' : ""}`;
 // Dogtags, secure containers and the audio recorder (special slot) aren't loot (your own equipped ones show up in every screenshot), so scans skip them unless a quest needs them.
@@ -1613,7 +1648,7 @@ function render(found, secs, label) {
     // merge those so they're listed and counted once.
     const merged = new Map();
     for (const v of g.variants) for (const x of v.ns) {
-      const k = `${x.kind}|${x.key}|${x.level}|${x.verb || ""}|${x.goal || ""}|${x.kind === "key" ? v.id : ""}`, m = merged.get(k);
+      const k = `${x.kind}|${x.key}|${x.level}|${x.verb || ""}|${x.goal || ""}|${x.kind === "key" ? v.id : ""}|${x.kind === "quest" && x.fir ? "fir" : ""}`, m = merged.get(k);
       if (m) { m.ids.push(v.id); m.x = {...m.x, count:Math.max(m.x.count, x.count), fir:m.x.fir || x.fir}; } else merged.set(k, {x, ids:[v.id]});
     }
     const shared = [...merged.values()].filter(m => m.ids.length > 1), single = [...merged.values()].filter(m => m.ids.length === 1);
@@ -1842,6 +1877,7 @@ function showItem(id) {
   const low24 = idx.season && it.low24 > it.high24 ? 0 : it.low24;   // tarkov.dev can still hold last season's low
   const types = (it.types || []).filter(t => !(idx.season && t === "noFlea"));   // the usual flea bans don't hold in the seasonal mode
   const needs = (idx.needs.get(id) || []).filter(n => !CURRENCY.has(id));
+  const givers = [...idx.tasks.values()].map(t => [t, (t.start || []).filter(x => x.id === id || x.parts[0] === id).reduce((s, x) => s + x.count, 0)]).filter(x => x[1]);
   const isDone = n => n.kind === "hideout" ? builtLevel(n.key) >= n.level : done.has(n.key);
   const statRows = Object.entries(it.stats || {}).map(([k, v]) => `<tr><td class="muted">${escH(k.replace(/([A-Z])/g, " $1").toLowerCase())}</td><td>${escH(typeof v === "number" ? +v.toFixed(3) : v)}</td></tr>`).join("");
   $("#sdet").innerHTML = `<div class="det"><div class="hero">${it.img ? `<img src="${escH(it.img)}" alt="">` : ""}<div>
@@ -1863,12 +1899,14 @@ function showItem(id) {
     ${it.traders?.length ? `<table>${it.traders.map(t => `<tr><td>${escH(t.n)}</td><td>${rub(t.p)}</td></tr>`).join("")}</table>` : `<p class="muted">No trader buys it.</p>`}
     <h4>Needed for</h4>
     ${needs.length ? needs.sort((a, b) => KORD[a.kind] - KORD[b.kind]).map(n => `<div class="need ${n.kind}" style="${isDone(n) ? "opacity:.45;text-decoration:line-through" : ""}"><span>${n.kind === "hideout" ? "" : `<span class="lnk" data-q="${n.key}">`}${needLabel(n, escH, false)}${n.kind === "hideout" ? "" : "</span>"}</span><span>${needAmt(n)}</span></div>`).join("")
-      : `<p class="muted">${it.types?.includes("keys") ? "No quest is listed as needing this key in this mode. tarkov.dev can miss some, so check the wiki if you're unsure." : "Not needed for any quest or hideout upgrade in this mode."}</p>`}
+      : `<p class="muted">${it.types?.includes("keys") ? "No quest is listed as needing this key in this mode. tarkov.dev can miss some, so check the wiki if you're unsure." : givers.length ? "Nothing in this mode needs you to find your own." : "Not needed for any quest or hideout upgrade in this mode."}</p>`}
+    ${givers.length ? `<h4>Given when you accept</h4>${givers.map(([t, n]) => `<div class="need" style="${done.has(t.id) ? "opacity:.45;text-decoration:line-through" : ""}"><span><span class="lnk" data-q="${t.id}">${escH(t.name)}</span> <span class="muted">(${escH(t.trader.name)})</span></span><span>×${n.toLocaleString()}</span></div>`).join("")}` : ""}
     ${statRows ? `<h4>Stats</h4><table>${statRows}</table>` : ""}</div>`;
 }
 function showQuest(id) {
   const t = idx.tasks.get(id); if (!t) return;
   const {lvl, unk} = questOrder(), d = done.has(id);
+  const itemRow = (i, n) => { const it = idx.items.get(i); return `<div class="need"><span>${it ? `<span class="lnk" data-i="${i}">${escH(it.name)}</span>` : escH(i)}</span><span>×${n.toLocaleString()}</span></div>`; };
   const reqs = (t.req || []).map(r => idx.tasks.get(r)).filter(Boolean);
   $("#sdet").innerHTML = `<div class="det"><div class="hero">${t.img ? `<img src="${escH(t.img)}" alt="">` : ""}<div>
     <h2>${escH(t.name)}</h2><div class="muted">${escH(t.trader.name)}${t.map ? " · " + escH(t.map) : ""}${t.faction !== "Any" ? " · " + escH(t.faction) + " only" : ""}${t.kappaRequired ? " · ★ needed for Kappa" : ""}${t.lk ? " · needed for Lightkeeper" : ""}</div>
@@ -1876,9 +1914,10 @@ function showQuest(id) {
     <button id="qdone">${d ? "✔ Done (click to undo)" : "Mark as done"}</button>
     ${t.wiki ? ` <a href="${escH(t.wiki)}" target="_blank">Wiki</a>${linkHint()}` : ""}</div></div>
     ${reqs.length ? `<h4>Finish first</h4>${reqs.map(r => `<div><span class="lnk" data-q="${r.id}">${escH(r.name)}</span> <span class="muted">(${escH(r.trader.name)})</span>${done.has(r.id) ? " ✔" : ""}</div>`).join("")}` : ""}
+    ${t.start?.length ? `<h4>Given when you accept</h4>${t.start.map(x => itemRow(x.id, x.count)).join("")}` : ""}
     <h4>Objectives</h4>${(t.steps || []).map(o => `<div class="need"><span>${escH(o.text)}${o.optional ? ' <span class="muted">(optional)</span>' : ""}</span><span>${o.count > 1 ? "×" + o.count : ""}</span></div>`).join("") || '<p class="muted">None listed.</p>'}
     <h4>Rewards</h4>
-    ${(t.rewards?.items || []).map(r => { const it = idx.items.get(r.id); return `<div class="need"><span>${it ? `<span class="lnk" data-i="${r.id}">${escH(it.name)}</span>` : escH(r.id)}</span><span>×${r.count.toLocaleString()}</span></div>`; }).join("")}
+    ${(t.rewards?.items || []).map(r => itemRow(r.id, r.count)).join("")}
     ${(t.rewards?.standing || []).map(r => `<div class="need"><span>${escH(r.n)} standing</span><span>${r.v > 0 ? "+" : ""}${r.v}</span></div>`).join("")}
     </div>`;
   $("#qdone").onclick = () => { done.has(id) ? done.delete(id) : done.add(id); saveProg(); fillQuests(); showQuest(id); };
